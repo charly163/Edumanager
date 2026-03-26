@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduManager</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="index.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300;0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700&display=swap&subset=latin,latin-ext" rel="stylesheet">
+
+<script type="importmap">
+{
+  "imports": {
+    "@google/genai": "https://esm.sh/@google/genai@^1.5.0"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body>
+    <div id="app-container">
+        <header id="app-header">
+            <div class="logo-title">
+                <i class="bi bi-alexa"></i> <!-- Placeholder icon -->
+                <h1>EduManager</h1>
+            </div>
+            <div class="header-actions">
+                <div class="search-bar-container">
+                    <i class="bi bi-search"></i>
+                    <input type="search" placeholder="Buscar..." aria-label="Búsqueda global">
+                </div>
+                <button class="icon-button" aria-label="Notificaciones">
+                    <i class="bi bi-bell"></i>
+                </button>
+                <button class="icon-button" aria-label="Perfil de usuario">
+                    <i class="bi bi-person-circle"></i>
+                </button>
+            </div>
+        </header>
+        <nav id="app-nav">
+            <ul>
+                <!-- Navigation items will be populated by TSX -->
+            </ul>
+            <div class="nav-footer">
+                 <!-- Footer nav items will be populated by TSX -->
+            </div>
+        </nav>
+        <main id="app-content">
+            <!-- Content will be rendered here by TSX -->
+        </main>
+    </div>
+
+    <div id="modal-overlay" class="hidden">
+        <div id="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div id="modal-header">
+                <h2 id="modal-title">Título del Modal</h2> <!-- Default, will be overridden by JS -->
+                <button id="modal-close-button" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div id="modal-body">
+                <!-- Modal body content will be populated by TSX -->
+            </div>
+            <div id="modal-footer">
+                <!-- Modal footer buttons will be populated by TSX -->
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="index.tsx"></script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>

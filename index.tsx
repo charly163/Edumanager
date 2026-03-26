@@ -1,0 +1,1851 @@
+import * as XLSX from 'xlsx';
+
+// --- Interfaces ---
+interface Student {
+    id_alumno: number;
+    nombre: string;
+    apellido: string;
+    dni: string;
+    cuil?: string;
+    sexo?: string;
+    correo_electronico: string;
+    telefono?: string;
+    domicilio?: string;
+    localidad?: string;
+    fecha_nacimiento?: string;
+    lugar_nacimiento?: string;
+    nacionalidad?: string;
+    nivel_estudios?: string;
+    fecha_creacion: string;
+}
+
+interface Teacher {
+    id_profesor: number;
+    nombre: string;
+    apellido: string;
+    especialidad?: string;
+    correo_electronico: string;
+    telefono?: string;
+}
+
+interface Course {
+    id_curso: number;
+    nro_curso?: string;
+    anio?: number;
+    nombre: string;
+    descripcion?: string;
+    id_profesor_asignado?: number;
+    capacidad: number;
+    aula?: string;
+    dias_horarios?: string;
+    planificacion_pdf_url?: string;
+    profesor_nombre?: string;
+    profesor_apellido?: string;
+}
+
+interface Inscripcion {
+    id_inscripcion: number;
+    id_alumno: number;
+    id_curso: number;
+    fecha_inscripcion: string;
+    estado: 'activa' | 'completada' | 'cancelada';
+    observaciones?: string;
+    alumno_nombre: string;
+    alumno_apellido: string;
+    alumno_dni: string;
+    curso_nombre: string;
+}
+
+interface Pago {
+    id_pago: number;
+    id_alumno: number;
+    monto: number;
+    concepto: string;
+    fecha_pago: string;
+    metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+    estado: 'pendiente' | 'pagado' | 'vencido';
+    observaciones?: string;
+    alumno_nombre: string;
+    alumno_apellido: string;
+    alumno_dni: string;
+}
+
+interface Asistencia {
+    id_asistencia?: number;
+    id_alumno: number;
+    id_curso: number;
+    fecha: string;
+    estado: 'presente' | 'ausente' | 'justificado';
+    observaciones?: string;
+    alumno_nombre?: string;
+    alumno_apellido?: string;
+    alumno_dni?: string;
+    curso_nombre?: string;
+}
+
+interface AsistenciaAlumno {
+    id_alumno: number;
+    nombre: string;
+    apellido: string;
+    dni: string;
+    estado: 'presente' | 'ausente' | 'justificado';
+    observaciones?: string;
+    id_asistencia?: number;
+}
+
+interface AsistenciaResumen {
+    fecha: string;
+    total: number;
+    presentes: number;
+    ausentes: number;
+    justificados: number;
+}
+
+interface NavItem {
+    id: string;
+    label: string;
+    icon: string;
+    isFooter?: boolean;
+}
+
+// --- App State ---
+let students: Student[] = [];
+let teachers: Teacher[] = [];
+let courses: Course[] = [];
+let inscripciones: Inscripcion[] = [];
+let pagos: Pago[] = [];
+
+const navItems: NavItem[] = [
+    { id: 'dashboard', label: 'Panel de Control', icon: 'bi-grid-1x2-fill' },
+    { id: 'students', label: 'Alumnos', icon: 'bi-people-fill' },
+    { id: 'teachers', label: 'Profesores', icon: 'bi-person-badge-fill' },
+    { id: 'courses', label: 'Cursos', icon: 'bi-book-fill' },
+    { id: 'enrollments', label: 'Inscripciones', icon: 'bi-card-checklist' },
+    { id: 'payments', label: 'Pagos', icon: 'bi-credit-card-fill' },
+    { id: 'attendance', label: 'Asistencia', icon: 'bi-clipboard2-check-fill' },
+    { id: 'help', label: 'Ayuda y Documentación', icon: 'bi-question-circle-fill', isFooter: true },
+    { id: 'settings', label: 'Configuración', icon: 'bi-gear-fill', isFooter: true },
+];
+
+const viewDisplayNames: { [key: string]: string } = {
+    dashboard: 'Panel de Control',
+    students: 'Alumnos',
+    teachers: 'Profesores',
+    courses: 'Cursos',
+    enrollments: 'Inscripciones',
+    payments: 'Pagos',
+    attendance: 'Asistencia',
+    help: 'Ayuda y Documentación',
+    settings: 'Configuración',
+};
+
+let asistencias: Asistencia[] = [];
+
+let currentView: string = 'dashboard';
+let attendanceSubView: 'tomar' | 'historial' = 'tomar';
+
+const appNav = document.getElementById('app-nav') as HTMLElement;
+const appContent = document.getElementById('app-content') as HTMLElement;
+const modalOverlay = document.getElementById('modal-overlay') as HTMLElement;
+const modalTitleEl = document.getElementById('modal-title') as HTMLElement;
+const modalBodyEl = document.getElementById('modal-body') as HTMLElement;
+const modalFooterEl = document.getElementById('modal-footer') as HTMLElement;
+const modalCloseButton = document.getElementById('modal-close-button') as HTMLButtonElement;
+
+// --- Navigation ---
+function renderNav() {
+    if (!appNav) return;
+    const mainNavUl = appNav.querySelector('ul')!;
+    const footerNavDiv = appNav.querySelector('.nav-footer')!;
+    mainNavUl.innerHTML = '';
+    footerNavDiv.innerHTML = '';
+    const footerUl = document.createElement('ul');
+    navItems.forEach(item => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = '#';
+        a.id = `nav-${item.id}`;
+        a.innerHTML = `<i class="bi ${item.icon}"></i> ${item.label}`;
+        if (item.id === currentView) a.classList.add('active');
+        a.addEventListener('click', (e) => { e.preventDefault(); navigateTo(item.id); });
+        li.appendChild(a);
+        if (item.isFooter) footerUl.appendChild(li);
+        else mainNavUl.appendChild(li);
+    });
+    footerNavDiv.appendChild(footerUl);
+}
+
+async function navigateTo(viewId: string) {
+    currentView = viewId;
+    renderNav();
+    await renderContent();
+}
+
+async function renderContent() {
+    if (!appContent) return;
+    appContent.innerHTML = '';
+    switch (currentView) {
+        case 'dashboard': await renderDashboardView(); break;
+        case 'students': await renderStudentsView(); break;
+        case 'teachers': await renderTeachersView(); break;
+        case 'courses': await renderCoursesView(); break;
+        case 'enrollments': await renderInscripcionesView(); break;
+        case 'payments': await renderPagosView(); break;
+        case 'attendance': await renderAsistenciaView(); break;
+        default:
+            const name = viewDisplayNames[currentView] || currentView;
+            appContent.innerHTML = `
+                <div class="content-header"><h2>${name}</h2></div>
+                <div class="empty-state">
+                    <i class="bi bi-tools" style="font-size:3rem; color: var(--text-muted);"></i>
+                    <p style="color:var(--text-muted); margin-top:1rem;">Este módulo estará disponible próximamente.</p>
+                </div>`;
+    }
+}
+
+// --- Modal System ---
+function showModal(title: string, bodyContent: string, footerButtons: { text: string, class: string, action: () => void }[]) {
+    if (!modalOverlay || !modalTitleEl || !modalBodyEl || !modalFooterEl) return;
+    modalTitleEl.textContent = title;
+    modalBodyEl.innerHTML = bodyContent;
+    modalFooterEl.innerHTML = '';
+    footerButtons.forEach(btnInfo => {
+        const button = document.createElement('button');
+        button.className = `button ${btnInfo.class}`;
+        button.textContent = btnInfo.text;
+        button.onclick = btnInfo.action;
+        modalFooterEl.appendChild(button);
+    });
+    modalOverlay.classList.remove('hidden');
+    const firstFocusable = modalBodyEl.querySelector('input:not([disabled]), button, select, textarea, a[href]') as HTMLElement;
+    if (firstFocusable) firstFocusable.focus();
+}
+
+function hideModal() {
+    if (!modalOverlay) return;
+    modalOverlay.classList.add('hidden');
+}
+
+// ======================================================
+// DASHBOARD
+// ======================================================
+async function renderDashboardView() {
+    appContent.innerHTML = '<p>Cargando datos...</p>';
+    try {
+        const [sRes, tRes, cRes, iRes, pRes] = await Promise.all([
+            fetch('api/alumnos_api.php'),
+            fetch('api/profesores_api.php'),
+            fetch('api/cursos_api.php'),
+            fetch('api/inscripciones_api.php'),
+            fetch('api/pagos_api.php'),
+        ]);
+        students = sRes.ok ? await sRes.json() : [];
+        teachers = tRes.ok ? await tRes.json() : [];
+        courses = cRes.ok ? await cRes.json() : [];
+        inscripciones = iRes.ok ? await iRes.json() : [];
+        pagos = pRes.ok ? await pRes.json() : [];
+        const aRes = await fetch('api/asistencias_api.php');
+        asistencias = aRes.ok ? await aRes.json() : [];
+    } catch (e) {
+        students = []; teachers = []; courses = []; inscripciones = []; pagos = []; asistencias = [];
+    }
+
+    appContent.innerHTML = `
+        <div class="content-header"><h2>Panel de Control</h2></div>
+        <div class="stats-grid">
+            <div class="stat-card" onclick="window.navigateTo('students')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #667eea, #764ba2);"><i class="bi bi-people-fill"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${students.length}</span>
+                    <span class="stat-label">Alumnos</span>
+                </div>
+            </div>
+            <div class="stat-card" onclick="window.navigateTo('teachers')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #f093fb, #f5576c);"><i class="bi bi-person-badge-fill"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${teachers.length}</span>
+                    <span class="stat-label">Profesores</span>
+                </div>
+            </div>
+            <div class="stat-card" onclick="window.navigateTo('courses')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #4facfe, #00f2fe);"><i class="bi bi-book-fill"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${courses.length}</span>
+                    <span class="stat-label">Cursos</span>
+                </div>
+            </div>
+            <div class="stat-card" onclick="window.navigateTo('enrollments')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #43e97b, #38f9d7);"><i class="bi bi-card-checklist"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${inscripciones.length}</span>
+                    <span class="stat-label">Inscripciones</span>
+                </div>
+            </div>
+            <div class="stat-card" onclick="window.navigateTo('payments')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #fa709a, #fee140);"><i class="bi bi-credit-card-fill"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">$${pagos.filter(p=>p.estado==='pagado').reduce((s,p)=>s+Number(p.monto),0).toLocaleString('es-AR')}</span>
+                    <span class="stat-label">Total Cobrado</span>
+                </div>
+            </div>
+            <div class="stat-card" onclick="window.navigateTo('attendance')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #667eea, #764ba2);"><i class="bi bi-clipboard2-check-fill"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${(() => {
+                        const today = new Date().toISOString().split('T')[0];
+                        const todayAtt = asistencias.filter(a => a.fecha === today);
+                        if (todayAtt.length === 0) return '0%';
+                        const percent = Math.round((todayAtt.filter(a => a.estado === 'presente').length / todayAtt.length) * 100);
+                        return percent + '%';
+                    })()}</span>
+                    <span class="stat-label">Asistencia Hoy</span>
+                </div>
+            </div>
+        </div>
+        <div class="dashboard-grid">
+            <div class="dashboard-card">
+                <h3><i class="bi bi-clock-history"></i> Últimos Alumnos Registrados</h3>
+                ${students.length === 0
+                    ? '<p style="color:var(--text-muted)">No hay alumnos registrados aún.</p>'
+                    : `<table class="data-table">
+                        <thead><tr><th>Nombre</th><th>DNI</th><th>Correo</th></tr></thead>
+                        <tbody>
+                        ${students.slice(-5).reverse().map(s => `
+                            <tr>
+                                <td>${s.nombre} ${s.apellido}</td>
+                                <td>${s.dni}</td>
+                                <td>${s.correo_electronico}</td>
+                            </tr>`).join('')}
+                        </tbody>
+                    </table>`}
+            </div>
+            <div class="dashboard-card">
+                <h3><i class="bi bi-book-fill"></i> Cursos Activos</h3>
+                ${courses.length === 0
+                    ? '<p style="color:var(--text-muted)">No hay cursos registrados aún.</p>'
+                    : `<ul class="dashboard-list">
+                        ${courses.map(c => `
+                            <li>
+                                <span class="dl-title">${c.nombre}</span>
+                                <span class="dl-badge">Cap: ${c.capacidad}</span>
+                            </li>`).join('')}
+                    </ul>`}
+            </div>
+        </div>`;
+}
+
+// ======================================================
+// ALUMNOS (Students)
+// ======================================================
+async function fetchStudents() {
+    try {
+        const response = await fetch('api/alumnos_api.php');
+        if (!response.ok) throw new Error(`Error del servidor: ${response.status}`);
+        students = await response.json();
+    } catch (error) {
+        console.error('Error al cargar alumnos:', error);
+        students = [];
+        throw error;
+    }
+}
+
+async function renderStudentsView() {
+    appContent.innerHTML = '<p>Cargando alumnos...</p>';
+    try { await fetchStudents(); } catch (error) {
+        appContent.innerHTML = `
+            <div class="content-header"><h2>Alumnos</h2></div>
+            <div class="error-message">
+                <strong><i class="bi bi-exclamation-triangle-fill"></i> Error al Cargar Alumnos</strong><br>
+                No se pudo obtener la lista. Verifique que XAMPP (Apache, MySQL) esté activo.
+                <details style="margin-top:5px;"><summary>Detalles</summary>
+                <p style="font-size:.9em">${error instanceof Error ? error.message : String(error)}</p></details>
+            </div>`;
+        return;
+    }
+    appContent.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'content-header';
+    header.innerHTML = `<h2>Alumnos</h2>`;
+    
+    const actionsGroup = document.createElement('div');
+    actionsGroup.className = 'header-actions-group';
+    
+    // Import Excel Button (Hidden Input + Button)
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.id = 'excel-import-input';
+    importInput.accept = '.xlsx, .xls, .csv';
+    importInput.style.display = 'none';
+    importInput.onchange = (e) => (window as any).handleImportExcel(e);
+    
+    const importGroup = document.createElement('div');
+    importGroup.style.display = 'flex';
+    importGroup.style.alignItems = 'center';
+    importGroup.style.gap = '8px';
+    importGroup.style.background = '#f8fafc';
+    importGroup.style.padding = '4px 10px';
+    importGroup.style.borderRadius = '12px';
+    importGroup.style.border = '1px solid #e2e8f0';
+
+    const courseSelectLabel = document.createElement('span');
+    courseSelectLabel.innerText = 'Inscribir en:';
+    courseSelectLabel.style.fontSize = '0.75rem';
+    courseSelectLabel.style.fontWeight = '600';
+    courseSelectLabel.style.color = '#64748b';
+    courseSelectLabel.style.textTransform = 'uppercase';
+
+    const courseSelect = document.createElement('select');
+    courseSelect.id = 'import-course-select';
+    courseSelect.className = 'form-control';
+    courseSelect.style.fontSize = '0.85rem';
+    courseSelect.style.padding = '4px 8px';
+    courseSelect.style.border = '1px solid #cbd5e1';
+    courseSelect.style.borderRadius = '8px';
+    courseSelect.style.minWidth = '180px';
+    courseSelect.innerHTML = `<option value="">-- No inscribir --</option>` + 
+        courses.map(c => `<option value="${c.id_curso}">${c.nombre} (${c.anio || '-'})</option>`).join('');
+
+    const importButton = document.createElement('button');
+    importButton.className = 'button button-secondary';
+    importButton.style.padding = '8px 15px';
+    importButton.innerHTML = '<i class="bi bi-file-earmark-excel"></i> Importar';
+    importButton.onclick = () => importInput.click();
+
+    importGroup.appendChild(courseSelectLabel);
+    importGroup.appendChild(courseSelect);
+    importGroup.appendChild(importButton);
+    
+    const addButton = document.createElement('button');
+    addButton.className = 'button button-primary';
+    addButton.innerHTML = '<i class="bi bi-plus-lg"></i> Añadir Alumno';
+    addButton.onclick = () => showAddStudentModal();
+    
+    actionsGroup.appendChild(importInput);
+    actionsGroup.appendChild(importGroup);
+    actionsGroup.appendChild(addButton);
+    header.appendChild(actionsGroup);
+
+    const searchContainer = document.createElement('div');
+    searchContainer.className = 'search-input-container';
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por nombre, DNI o email..." aria-label="Buscar alumnos" id="student-search-input">`;
+
+    appContent.appendChild(header);
+    appContent.appendChild(searchContainer);
+
+    const tableContainer = document.createElement('div');
+    tableContainer.id = 'students-table-container';
+    appContent.appendChild(tableContainer);
+    renderStudentTable(students);
+
+    const searchInput = document.getElementById('student-search-input') as HTMLInputElement;
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = (e.target as HTMLInputElement).value.toLowerCase();
+            renderStudentTable(students.filter(s =>
+                s.nombre.toLowerCase().includes(q) || s.apellido.toLowerCase().includes(q) ||
+                s.dni.toLowerCase().includes(q) || s.correo_electronico.toLowerCase().includes(q)
+            ));
+        });
+    }
+}
+
+function renderStudentTable(data: Student[]) {
+    const container = document.getElementById('students-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">No se encontraron alumnos.</p>';
+        return;
+    }
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Nombre</th><th>Apellido</th><th>DNI / CUIL</th><th>Correo Electrónico</th><th>Teléfono</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(s => `
+                    <tr>
+                        <td>${s.nombre}</td>
+                        <td><strong>${s.apellido}</strong></td>
+                        <td>${s.dni}</td>
+                        <td>${s.correo_electronico}</td>
+                        <td>${s.telefono || '-'}</td>
+                        <td class="actions-cell">
+                            <a href="#" class="action-link action-link-info" onclick="event.preventDefault(); window.viewStudentProfile(${s.id_alumno})"><i class="bi bi-person-badge"></i> Perfil</a>
+                            <a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.editStudent(${s.id_alumno})"><i class="bi bi-pencil-square"></i></a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deleteStudent(${s.id_alumno})"><i class="bi bi-trash"></i></a>
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+async function handleSaveStudent(id?: number) {
+    const nombre = (document.getElementById('student-nombre') as HTMLInputElement)?.value;
+    const apellido = (document.getElementById('student-apellido') as HTMLInputElement)?.value;
+    const dni = (document.getElementById('student-dni') as HTMLInputElement)?.value;
+    const cuil = (document.getElementById('student-cuil') as HTMLInputElement)?.value;
+    const sexo = (document.getElementById('student-sexo') as HTMLSelectElement)?.value;
+    const correo_electronico = (document.getElementById('student-email') as HTMLInputElement)?.value;
+    const telefono = (document.getElementById('student-telefono') as HTMLInputElement)?.value;
+    const domicilio = (document.getElementById('student-domicilio') as HTMLInputElement)?.value;
+    const localidad = (document.getElementById('student-localidad') as HTMLInputElement)?.value;
+    const fecha_nacimiento = (document.getElementById('student-dob') as HTMLInputElement)?.value;
+    const lugar_nacimiento = (document.getElementById('student-lugar') as HTMLInputElement)?.value;
+    const nacionalidad = (document.getElementById('student-nacionalidad') as HTMLInputElement)?.value;
+    const nivel_estudios = (document.getElementById('student-estudios') as HTMLInputElement)?.value;
+
+    if (!nombre || !apellido || !dni || !correo_electronico) {
+        alert('Nombre, Apellido, DNI y Correo Electrónico son obligatorios.');
+        return;
+    }
+    const body: any = { 
+        nombre, apellido, dni, cuil: cuil || null, sexo: sexo || null,
+        correo_electronico, telefono: telefono || null, domicilio: domicilio || null,
+        localidad: localidad || null, fecha_nacimiento: fecha_nacimiento || null,
+        lugar_nacimiento: lugar_nacimiento || null, nacionalidad: nacionalidad || null,
+        nivel_estudios: nivel_estudios || null
+    };
+    if (id) body.id_alumno = id;
+
+    try {
+        const res = await fetch('api/alumnos_api.php', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || `Error HTTP: ${res.status}`);
+        alert(result.message || (id ? 'Alumno actualizado.' : 'Alumno añadido.'));
+        hideModal();
+        await fetchStudents();
+        renderStudentTable(students);
+    } catch (e) {
+        alert(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    }
+}
+
+function showAddStudentModal(student?: Student) {
+    const isEditing = !!student;
+    const formHtml = `
+        <form id="stu-form">
+            <div class="form-row">
+                <div class="form-group"><label for="student-nombre">Nombre(s) *</label><input type="text" id="student-nombre" value="${student?.nombre || ''}" required></div>
+                <div class="form-group"><label for="student-apellido">Apellido(s) *</label><input type="text" id="student-apellido" value="${student?.apellido || ''}" required></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="student-dni">DNI *</label><input type="text" id="student-dni" value="${student?.dni || ''}" required></div>
+                <div class="form-group"><label for="student-cuil">CUIL</label><input type="text" id="student-cuil" value="${student?.cuil || ''}"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="student-email">Correo Electrónico *</label><input type="email" id="student-email" value="${student?.correo_electronico || ''}" required></div>
+                <div class="form-group"><label for="student-telefono">Teléfono Celular</label><input type="tel" id="student-telefono" value="${student?.telefono || ''}"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="student-sexo">Sexo</label>
+                    <select id="student-sexo">
+                        <option value="">Seleccionar...</option>
+                        <option value="M" ${student?.sexo === 'M' ? 'selected' : ''}>Masculino</option>
+                        <option value="F" ${student?.sexo === 'F' ? 'selected' : ''}>Femenino</option>
+                        <option value="O" ${student?.sexo === 'O' ? 'selected' : ''}>Otro</option>
+                    </select>
+                </div>
+                <div class="form-group"><label for="student-dob">Fecha de Nacimiento</label><input type="date" id="student-dob" value="${student?.fecha_nacimiento || ''}"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="student-domicilio">Domicilio</label><input type="text" id="student-domicilio" value="${student?.domicilio || ''}"></div>
+                <div class="form-group"><label for="student-localidad">Localidad</label><input type="text" id="student-localidad" value="${student?.localidad || ''}"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="student-lugar">Lugar de Nac.</label><input type="text" id="student-lugar" value="${student?.lugar_nacimiento || ''}"></div>
+                <div class="form-group"><label for="student-nacionalidad">Nacionalidad</label><input type="text" id="student-nacionalidad" value="${student?.nacionalidad || ''}"></div>
+            </div>
+            <div class="form-group"><label for="student-estudios">Nivel de Estudios</label><input type="text" id="student-estudios" value="${student?.nivel_estudios || ''}"></div>
+        </form>`;
+    showModal(isEditing ? 'Editar Alumno' : 'Añadir Nuevo Alumno', formHtml, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: isEditing ? 'Actualizar' : 'Guardar', class: 'button-primary', action: () => handleSaveStudent(student?.id_alumno) },
+    ]);
+}
+
+// ======================================================
+// PROFESORES (Teachers)
+// ======================================================
+async function fetchTeachers() {
+    const res = await fetch('api/profesores_api.php');
+    if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+    teachers = await res.json();
+}
+
+async function renderTeachersView() {
+    appContent.innerHTML = '<p>Cargando profesores...</p>';
+    try { await fetchTeachers(); } catch (error) {
+        appContent.innerHTML = `
+            <div class="content-header"><h2>Profesores</h2></div>
+            <div class="error-message">
+                <strong><i class="bi bi-exclamation-triangle-fill"></i> Error al Cargar Profesores</strong><br>
+                Verifique que XAMPP esté activo.
+            </div>`;
+        return;
+    }
+    appContent.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'content-header';
+    header.innerHTML = `<h2>Profesores</h2>`;
+    const addButton = document.createElement('button');
+    addButton.className = 'button button-primary';
+    addButton.innerHTML = '<i class="bi bi-plus-lg"></i> Añadir Profesor';
+    addButton.onclick = () => showAddTeacherModal();
+    header.appendChild(addButton);
+
+    const searchContainer = document.createElement('div');
+    searchContainer.className = 'search-input-container';
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por nombre o especialidad..." id="teacher-search-input">`;
+
+    appContent.appendChild(header);
+    appContent.appendChild(searchContainer);
+
+    const tableContainer = document.createElement('div');
+    tableContainer.id = 'teachers-table-container';
+    appContent.appendChild(tableContainer);
+    renderTeacherTable(teachers);
+
+    const searchInput = document.getElementById('teacher-search-input') as HTMLInputElement;
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = (e.target as HTMLInputElement).value.toLowerCase();
+            renderTeacherTable(teachers.filter(t =>
+                t.nombre.toLowerCase().includes(q) || t.apellido.toLowerCase().includes(q) ||
+                (t.especialidad || '').toLowerCase().includes(q)
+            ));
+        });
+    }
+}
+
+function renderTeacherTable(data: Teacher[]) {
+    const container = document.getElementById('teachers-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">No se encontraron profesores.</p>';
+        return;
+    }
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Apellido</th><th>Nombre</th><th>Especialidad</th><th>Teléfono</th><th>Email</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(t => `
+                    <tr>
+                        <td><strong>${t.apellido}</strong></td>
+                        <td>${t.nombre}</td>
+                        <td>${t.especialidad}</td>
+                        <td>${t.telefono || '-'}</td>
+                        <td>${t.correo_electronico}</td>
+                        <td class="actions-cell">
+                            <a href="#" class="action-link action-link-info" onclick="event.preventDefault(); window.viewTeacherProfile(${t.id_profesor})"><i class="bi bi-person-vcard"></i> Perfil</a>
+                            <a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.editTeacher(${t.id_profesor})"><i class="bi bi-pencil-square"></i></a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deleteTeacher(${t.id_profesor})"><i class="bi bi-trash"></i></a>
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+async function handleSaveTeacher(id?: number) {
+    const nombre = (document.getElementById('teacher-nombre') as HTMLInputElement)?.value;
+    const apellido = (document.getElementById('teacher-apellido') as HTMLInputElement)?.value;
+    const especialidad = (document.getElementById('teacher-especialidad') as HTMLInputElement)?.value;
+    const correo_electronico = (document.getElementById('teacher-email') as HTMLInputElement)?.value;
+    const telefono = (document.getElementById('teacher-telefono') as HTMLInputElement)?.value;
+
+    if (!nombre || !apellido || !correo_electronico) {
+        alert('Nombre, Apellido y Correo son obligatorios.');
+        return;
+    }
+    const body: any = { nombre, apellido, especialidad: especialidad || null, correo_electronico, telefono: telefono || null };
+    if (id) body.id_profesor = id;
+
+    try {
+        const res = await fetch('api/profesores_api.php', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || `Error HTTP: ${res.status}`);
+        alert(result.message || (id ? 'Profesor actualizado.' : 'Profesor añadido.'));
+        hideModal();
+        await fetchTeachers();
+        renderTeacherTable(teachers);
+    } catch (e) {
+        alert(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    }
+}
+
+function showAddTeacherModal(teacher?: Teacher) {
+    const isEditing = !!teacher;
+    const formHtml = `
+        <form id="tch-form">
+            <div class="form-row">
+                <div class="form-group"><label for="teacher-apellido">Apellido *</label><input type="text" id="teacher-apellido" value="${teacher?.apellido || ''}" required></div>
+                <div class="form-group"><label for="teacher-nombre">Nombre *</label><input type="text" id="teacher-nombre" value="${teacher?.nombre || ''}" required></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="teacher-especialidad">Especialidad</label><input type="text" id="teacher-especialidad" value="${teacher?.especialidad || ''}"></div>
+                <div class="form-group"><label for="teacher-telefono">Teléfono</label><input type="text" id="teacher-telefono" value="${teacher?.telefono || ''}"></div>
+            </div>
+            <div class="form-group"><label for="teacher-email">Correo Electrónico *</label><input type="email" id="teacher-email" value="${teacher?.correo_electronico || ''}" required></div>
+        </form>`;
+    showModal(isEditing ? 'Editar Profesor' : 'Añadir Nuevo Profesor', formHtml, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: isEditing ? 'Actualizar' : 'Guardar', class: 'button-primary', action: () => handleSaveTeacher(teacher?.id_profesor) },
+    ]);
+}
+
+async function viewTeacherProfile(id: number) {
+    const teacher = teachers.find(t => t.id_profesor === id);
+    if (!teacher) return;
+
+    const modalBody = `
+        <div class="profile-container">
+            <div class="profile-header">
+                <div class="profile-avatar"><i class="bi bi-person-workspace"></i></div>
+                <div class="profile-main-info">
+                    <h2>${teacher.apellido}, ${teacher.nombre}</h2>
+                    <p class="text-muted">${teacher.especialidad || 'Sin especialidad'}</p>
+                </div>
+            </div>
+            
+            <div class="profile-tabs" style="margin-bottom:15px;">
+                <button class="profile-tab active" data-tab="info" onclick="window.updateTeacherProfileTab('info', ${id})"><i class="bi bi-info-circle"></i> Info</button>
+                <button class="profile-tab" data-tab="courses" onclick="window.updateTeacherProfileTab('courses', ${id})"><i class="bi bi-mortarboard"></i> Cursos Dictados</button>
+            </div>
+            
+            <div id="teacher-profile-tab-content" class="tab-content-container">
+                <!-- Content will be injected here -->
+            </div>
+        </div>
+    `;
+
+    showModal('Perfil del Profesor', modalBody, [{ text: 'Cerrar', class: 'button-secondary', action: hideModal }]);
+
+    // Initial tab
+    (window as any).updateTeacherProfileTab('info', id);
+}
+
+(window as any).updateTeacherProfileTab = (tab: string, id: number) => {
+    const teacher = teachers.find(t => t.id_profesor === id);
+    if (!teacher) return;
+
+    // UI tab active
+    document.querySelectorAll('.profile-tab').forEach(t => {
+        if (t.getAttribute('data-tab') === tab) t.classList.add('active');
+        else t.classList.remove('active');
+    });
+    const container = document.getElementById('teacher-profile-tab-content');
+    if (!container) return;
+
+    if (tab === 'info') {
+        container.innerHTML = `
+            <div class="info-grid">
+                <div class="info-item"><span class="info-label">Apellido y Nombre</span><span class="info-value">${teacher.apellido}, ${teacher.nombre}</span></div>
+                <div class="info-item"><span class="info-label">Especialidad</span><span class="info-value">${teacher.especialidad || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Email</span><span class="info-value">${teacher.correo_electronico}</span></div>
+                <div class="info-item"><span class="info-label">Teléfono</span><span class="info-value">${teacher.telefono || '-'}</span></div>
+            </div>`;
+    } else {
+        // Courses tab
+        fetch(`api/cursos_api.php`).then(res => res.json()).then((allCourses: Course[]) => {
+            const myCourses = allCourses.filter(c => c.id_profesor_asignado === id);
+            if (myCourses.length === 0) {
+                container.innerHTML = '<p class="text-muted">No tiene cursos asignados.</p>';
+                return;
+            }
+            container.innerHTML = `
+                <table class="data-table">
+                    <thead><tr><th>Nro</th><th>Año</th><th>Curso</th></tr></thead>
+                    <tbody>
+                        ${myCourses.map(c => `<tr><td>${c.nro_curso || '-'}</td><td>${c.anio || '-'}</td><td>${c.nombre}</td></tr>`).join('')}
+                    </tbody>
+                </table>`;
+        });
+    }
+};
+
+// ======================================================
+// CURSOS (Courses)
+// ======================================================
+async function fetchCourses() {
+    const res = await fetch('api/cursos_api.php');
+    if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+    courses = await res.json();
+}
+
+async function renderCoursesView() {
+    appContent.innerHTML = '<p>Cargando cursos...</p>';
+    try {
+        await Promise.all([fetchCourses(), fetchTeachers()]);
+    } catch (error) {
+        appContent.innerHTML = `
+            <div class="content-header"><h2>Cursos</h2></div>
+            <div class="error-message">
+                <strong><i class="bi bi-exclamation-triangle-fill"></i> Error al Cargar Cursos</strong><br>
+                Verifique que XAMPP esté activo.
+            </div>`;
+        return;
+    }
+    appContent.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'content-header';
+    header.innerHTML = `<h2>Cursos</h2>`;
+    const addButton = document.createElement('button');
+    addButton.className = 'button button-primary';
+    addButton.innerHTML = '<i class="bi bi-plus-lg"></i> Añadir Curso';
+    addButton.onclick = () => showAddCourseModal();
+    header.appendChild(addButton);
+
+    const searchContainer = document.createElement('div');
+    searchContainer.className = 'search-input-container';
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por nombre o número..." id="course-search-input">`;
+
+    appContent.appendChild(header);
+    appContent.appendChild(searchContainer);
+
+    const tableContainer = document.createElement('div');
+    tableContainer.id = 'courses-table-container';
+    appContent.appendChild(tableContainer);
+    renderCourseTable(courses);
+
+    const searchInput = document.getElementById('course-search-input') as HTMLInputElement;
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = (e.target as HTMLInputElement).value.toLowerCase();
+            renderCourseTable(courses.filter(c =>
+                c.nombre.toLowerCase().includes(q) || (c.nro_curso || '').toLowerCase().includes(q) ||
+                (c.anio || '').toString().includes(q)
+            ));
+        });
+    }
+}
+
+function renderCourseTable(data: Course[]) {
+    const container = document.getElementById('courses-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">No se encontraron cursos.</p>';
+        return;
+    }
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Nro</th><th>Año</th><th>Nombre</th><th>Profesor</th><th>Aula / Horario</th><th>Cap.</th><th>Plan.</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(c => `
+                    <tr>
+                        <td><span class="badge badge-secondary">${c.nro_curso || '-'}</span></td>
+                        <td>${c.anio || '-'}</td>
+                        <td style="font-weight:600">${c.nombre}</td>
+                        <td>${c.profesor_nombre ? `${c.profesor_nombre} ${c.profesor_apellido}` : '<span class="text-muted">No asignado</span>'}</td>
+                        <td style="font-size:0.85rem">
+                            <div><i class="bi bi-geo-alt"></i> ${c.aula || '-'}</div>
+                            <div class="text-muted"><i class="bi bi-clock"></i> ${c.dias_horarios || '-'}</div>
+                        </td>
+                        <td>${c.capacidad}</td>
+                        <td>
+                            ${c.planificacion_pdf_url 
+                                ? `<a href="${c.planificacion_pdf_url}" target="_blank" class="action-link" title="Ver Plan"><i class="bi bi-file-pdf-fill" style="font-size:1.2rem; color:#ef4444"></i></a>` 
+                                : '<span class="text-muted">-</span>'}
+                        </td>
+                        <td>
+                            <a href="#" class="action-link action-link-info" onclick="event.preventDefault(); window.viewCourseDetail(${c.id_curso})"><i class="bi bi-info-circle"></i> Info</a>
+                            <a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.editCourse(${c.id_curso})"><i class="bi bi-pencil-square"></i></a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deleteCourse(${c.id_curso})"><i class="bi bi-trash"></i></a>
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+async function handleSaveCourse(id?: number, existingPdfUrl?: string) {
+    const nombre = (document.getElementById('course-nombre') as HTMLInputElement)?.value;
+    const nro_curso = (document.getElementById('course-nro') as HTMLInputElement)?.value;
+    const anio = (document.getElementById('course-anio') as HTMLInputElement)?.value;
+    const descripcion = (document.getElementById('course-descripcion') as HTMLTextAreaElement)?.value;
+    const id_profesor = (document.getElementById('course-profesor') as HTMLSelectElement)?.value;
+    const capacidad = (document.getElementById('course-capacidad') as HTMLInputElement)?.value;
+    const aula = (document.getElementById('course-aula') as HTMLInputElement)?.value;
+    const horarios = (document.getElementById('course-horarios') as HTMLInputElement)?.value;
+    const pdfFile = (document.getElementById('course-pdf') as HTMLInputElement)?.files?.[0];
+
+    if (!nombre) { alert('El nombre es obligatorio.'); return; }
+
+    let planificacion_pdf_url = existingPdfUrl || null;
+
+    if (pdfFile) {
+        const formData = new FormData();
+        formData.append('file', pdfFile);
+        try {
+            const upRes = await fetch('api/upload_api.php', { method: 'POST', body: formData });
+            const upData = await upRes.json();
+            if (upRes.ok) planificacion_pdf_url = upData.url;
+            else { alert('Error subiendo PDF: ' + upData.error); return; }
+        } catch (e) { alert('Error de conexión al subir PDF.'); return; }
+    }
+
+    const payload = {
+        id_curso: id, nombre, nro_curso, anio: parseInt(anio) || null,
+        descripcion, id_profesor_asignado: id_profesor ? parseInt(id_profesor) : null,
+        capacidad: parseInt(capacidad) || 30, aula,
+        dias_horarios: horarios, planificacion_pdf_url
+    };
+
+    try {
+        const res = await fetch('api/cursos_api.php', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        if (res.ok) {
+            hideModal();
+            fetchCourses().then(() => renderCoursesView());
+        } else alert(result.error);
+    } catch (e) { alert('Error de conexión.'); }
+}
+
+async function viewCourseDetail(id: number) {
+    const course = courses.find(c => c.id_curso === id);
+    if (!course) return;
+
+    const modalBody = `
+        <div class="profile-container">
+            <div class="profile-header">
+                <div class="profile-avatar"><i class="bi bi-book"></i></div>
+                <div class="profile-main-info">
+                    <h2>${course.nombre}</h2>
+                    <p class="text-muted">${course.nro_curso ? 'Nro: '+course.nro_curso : ''} ${course.anio ? '| Año: '+course.anio : ''}</p>
+                </div>
+            </div>
+            
+            <div class="profile-tabs" style="margin-bottom:15px;">
+                <button class="profile-tab active" data-tab="info" onclick="window.updateCourseDetailTab('info', ${id})"><i class="bi bi-info-circle"></i> Información</button>
+                <button class="profile-tab" data-tab="students" onclick="window.updateCourseDetailTab('students', ${id})"><i class="bi bi-people"></i> Alumnos</button>
+                <button class="profile-tab" data-tab="attendance" onclick="window.updateCourseDetailTab('attendance', ${id})"><i class="bi bi-calendar-check"></i> Asistencia</button>
+            </div>
+            
+            <div id="course-detail-tab-content" class="tab-content-container">
+                <!-- Content injected here -->
+            </div>
+        </div>
+    `;
+
+    showModal('Detalle del Curso', modalBody, [{ text: 'Cerrar', class: 'button-secondary', action: hideModal }]);
+    (window as any).updateCourseDetailTab('info', id);
+}
+
+(window as any).updateCourseDetailTab = async (tab: string, id: number) => {
+    const course = courses.find(c => c.id_curso === id);
+    if (!course) return;
+
+    // UI tab active
+    document.querySelectorAll('.profile-tab').forEach(t => {
+        if (t.getAttribute('data-tab') === tab) t.classList.add('active');
+        else t.classList.remove('active');
+    });
+    const container = document.getElementById('course-detail-tab-content');
+    if (!container) return;
+
+    if (tab === 'info') {
+        container.innerHTML = `
+            <div class="info-grid">
+                <div class="info-item"><span class="info-label">Profesor</span><span class="info-value">${course.profesor_nombre ? `${course.profesor_nombre} ${course.profesor_apellido}` : 'No asignado'}</span></div>
+                <div class="info-item"><span class="info-label">Aula</span><span class="info-value">${course.aula || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Horarios</span><span class="info-value">${course.dias_horarios || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Capacidad</span><span class="info-value">${course.capacidad} alumnos</span></div>
+                <div class="info-item"><span class="info-label">Planificación</span><span class="info-value">
+                    ${course.planificacion_pdf_url ? `<a href="${course.planificacion_pdf_url}" target="_blank" class="button button-secondary" style="font-size:0.8rem; padding:4px 8px;"><i class="bi bi-file-pdf"></i> Ver PDF</a>` : 'No disponible'}
+                </span></div>
+            </div>
+            <div style="margin-top:1rem;"><span class="info-label">Descripción</span><p style="font-size:0.9rem; margin-top:5px;">${course.descripcion || 'Sin descripción.'}</p></div>`;
+    } else if (tab === 'students') {
+        container.innerHTML = '<p class="text-muted">Cargando alumnos...</p>';
+        try {
+            const res = await fetch(`api/inscripciones_api.php?id_curso=${id}`);
+            const insc: Inscripcion[] = await res.json();
+            if (insc.length === 0) {
+                container.innerHTML = '<p class="text-muted">No hay alumnos inscriptos.</p>';
+            } else {
+                container.innerHTML = `
+                    <table class="data-table small-table">
+                        <thead><tr><th>Apellido, Nombre</th><th>DNI</th><th>Estado</th></tr></thead>
+                        <tbody>
+                            ${insc.map(i => `<tr><td>${i.alumno_apellido}, ${i.alumno_nombre}</td><td>${i.alumno_dni}</td><td><span class="badge ${ESTADO_BADGE[i.estado] || 'badge-info'}">${i.estado}</span></td></tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            }
+        } catch (e) { container.innerHTML = '<p class="text-danger">Error al cargar alumnos.</p>'; }
+    } else if (tab === 'attendance') {
+        container.innerHTML = '<p class="text-muted">Cargando historial...</p>';
+        try {
+            const res = await fetch(`api/asistencias_api.php?id_curso=${id}`);
+            const history: any[] = await res.json();
+            if (history.length === 0) {
+                container.innerHTML = '<p class="text-muted">No hay registros de asistencia.</p>';
+            } else {
+                container.innerHTML = `
+                    <table class="data-table small-table">
+                        <thead><tr><th>Fecha</th><th>Presentes</th><th>Ausentes</th></tr></thead>
+                        <tbody>
+                            ${history.map(h => `<tr><td>${new Date(h.fecha + 'T00:00:00Z').toLocaleDateString('es-ES')}</td><td>${h.presentes}</td><td>${h.ausentes}</td></tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            }
+        } catch (e) { container.innerHTML = '<p class="text-danger">Error al cargar asistencia.</p>'; }
+    }
+};
+
+async function showAddCourseModal(course?: Course) {
+    if (teachers.length === 0) await fetchTeachers();
+    const isEditing = !!course;
+    const formHtml = `
+        <form id="course-form" onsubmit="event.preventDefault();">
+            <div class="form-row">
+                <div class="form-group" style="flex: 1;"><label for="course-nro">Nro. de Curso</label><input type="text" id="course-nro" value="${course?.nro_curso || ''}" placeholder="C-101"></div>
+                <div class="form-group" style="flex: 1;"><label for="course-anio">Año Lectivo</label><input type="number" id="course-anio" value="${course?.anio || new Date().getFullYear()}"></div>
+            </div>
+            <div class="form-group"><label for="course-nombre">Nombre del Curso *</label><input type="text" id="course-nombre" value="${course?.nombre || ''}" required></div>
+            <div class="form-group"><label for="course-descripcion">Descripción</label><textarea id="course-descripcion" rows="2">${course?.descripcion || ''}</textarea></div>
+            <div class="form-row">
+                <div class="form-group" style="flex: 2;">
+                    <label for="course-profesor">Profesor Asignado</label>
+                    <select id="course-profesor">
+                        <option value="">Seleccionar profesor...</option>
+                        ${teachers.map(t => `<option value="${t.id_profesor}" ${course?.id_profesor_asignado === t.id_profesor ? 'selected' : ''}>${t.nombre} ${t.apellido}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="form-group" style="flex: 1;"><label for="course-capacidad">Capacidad</label><input type="number" id="course-capacidad" value="${course?.capacidad || 30}"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex: 1;"><label for="course-aula">Aula</label><input type="text" id="course-aula" value="${course?.aula || ''}" placeholder="E.g. Aula 1"></div>
+                <div class="form-group" style="flex: 2;"><label for="course-horarios">Días y Horarios</label><input type="text" id="course-horarios" value="${course?.dias_horarios || ''}" placeholder="E.g. Lun 14:00"></div>
+            </div>
+            <div class="form-group">
+                <label for="course-pdf">Planificación (PDF)</label>
+                <input type="file" id="course-pdf" accept="application/pdf">
+                ${course?.planificacion_pdf_url ? `<p class="text-muted" style="font-size:0.8rem; margin-top:5px;"><a href="${course.planificacion_pdf_url}" target="_blank"><i class="bi bi-file-pdf"></i> Ver actual</a></p>` : ''}
+            </div>
+        </form>`;
+    
+    showModal(isEditing ? 'Editar Curso' : 'Añadir Curso', formHtml, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: 'Guardar', class: 'button-primary', action: () => handleSaveCourse(course?.id_curso, course?.planificacion_pdf_url) }
+    ]);
+}
+
+const ESTADOS_INSCRIPCION = ['activa', 'completada', 'cancelada'];
+
+async function fetchInscripciones() {
+    const res = await fetch('api/inscripciones_api.php');
+    if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+    inscripciones = await res.json();
+}
+
+async function renderInscripcionesView() {
+    appContent.innerHTML = '<p>Cargando inscripciones...</p>';
+    try {
+        await Promise.all([fetchInscripciones(), fetchStudents(), fetchCourses()]);
+    } catch (error) {
+        appContent.innerHTML = `<div class="content-header"><h2>Inscripciones</h2></div><div class="error-message"><strong>Error al cargar.</strong></div>`;
+        return;
+    }
+    appContent.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'content-header';
+    header.innerHTML = `<h2>Inscripciones</h2>`;
+    const addBtn = document.createElement('button');
+    addBtn.className = 'button button-primary';
+    addBtn.innerHTML = '<i class="bi bi-plus-lg"></i> Nueva Inscripción';
+    addBtn.onclick = () => showAddInscripcionModal();
+    header.appendChild(addBtn);
+    appContent.appendChild(header);
+
+    const searchContainer = document.createElement('div');
+    searchContainer.className = 'search-input-container';
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por alumno o curso..." id="insc-search-input">`;
+    appContent.appendChild(searchContainer);
+
+    const tableContainer = document.createElement('div');
+    tableContainer.id = 'inscripciones-table-container';
+    appContent.appendChild(tableContainer);
+    renderInscripcionTable(inscripciones);
+
+    const searchInput = document.getElementById('insc-search-input') as HTMLInputElement;
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = (e.target as HTMLInputElement).value.toLowerCase();
+            renderInscripcionTable(inscripciones.filter(i =>
+                i.alumno_nombre.toLowerCase().includes(q) || i.alumno_apellido.toLowerCase().includes(q) ||
+                i.curso_nombre.toLowerCase().includes(q) || i.alumno_dni.includes(q)
+            ));
+        });
+    }
+}
+
+const ESTADO_BADGE: Record<string, string> = {
+    activa: 'badge-success',
+    completada: 'badge-info',
+    cancelada: 'badge-danger',
+    pagado: 'badge-success',
+    pendiente: 'badge-warning',
+    vencido: 'badge-danger',
+    efectivo: 'badge-info',
+    transferencia: 'badge-info',
+    tarjeta: 'badge-info',
+    otro: 'badge-info',
+};
+
+function renderInscripcionTable(data: Inscripcion[]) {
+    const container = document.getElementById('inscripciones-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">No se encontraron inscripciones.</p>';
+        return;
+    }
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Alumno</th><th>DNI</th><th>Curso</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(i => `
+                    <tr>
+                        <td>${i.alumno_nombre} ${i.alumno_apellido}</td>
+                        <td>${i.alumno_dni}</td>
+                        <td>${i.curso_nombre}</td>
+                        <td>${new Date(i.fecha_inscripcion + 'T00:00:00Z').toLocaleDateString('es-ES')}</td>
+                        <td><span class="badge ${ESTADO_BADGE[i.estado] || 'badge-info'}">${i.estado}</span></td>
+                        <td>
+                            <a href="#" class="action-link" onclick="event.preventDefault(); window.editInscripcion(${i.id_inscripcion})">Editar</a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deleteInscripcion(${i.id_inscripcion})">Eliminar</a>
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+async function showAddInscripcionModal(inscripcion?: Inscripcion) {
+    if (students.length === 0) { try { await fetchStudents(); } catch (_) {} }
+    if (courses.length === 0) { try { await fetchCourses(); } catch (_) {} }
+    const isEditing = !!inscripcion;
+    const studentOptions = students.map(s => `<option value="${s.id_alumno}" ${inscripcion?.id_alumno === s.id_alumno ? 'selected' : ''}>${s.nombre} ${s.apellido} (${s.dni})</option>`).join('');
+    const courseOptions = courses.map(c => `<option value="${c.id_curso}" ${inscripcion?.id_curso === c.id_curso ? 'selected' : ''}>${c.nombre}</option>`).join('');
+    const estadoOptions = ESTADOS_INSCRIPCION.map(e => `<option value="${e}" ${(inscripcion?.estado || 'activa') === e ? 'selected' : ''}>${e}</option>`).join('');
+    const formHtml = `
+        <form id="insc-form">
+            <div class="form-group"><label for="insc-alumno">Alumno *</label>
+                <select id="insc-alumno" ${isEditing ? 'disabled' : ''}><option value="">-- Seleccionar --</option>${studentOptions}</select>
+            </div>
+            <div class="form-group"><label for="insc-curso">Curso *</label>
+                <select id="insc-curso" ${isEditing ? 'disabled' : ''}><option value="">-- Seleccionar --</option>${courseOptions}</select>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="insc-fecha">Fecha de Inscripción</label><input type="date" id="insc-fecha" value="${inscripcion?.fecha_inscripcion || new Date().toISOString().substring(0,10)}"></div>
+                <div class="form-group"><label for="insc-estado">Estado</label><select id="insc-estado">${estadoOptions}</select></div>
+            </div>
+            <div class="form-group"><label for="insc-obs">Observaciones</label><textarea id="insc-obs" rows="2">${inscripcion?.observaciones || ''}</textarea></div>
+        </form>`;
+    showModal(isEditing ? 'Editar Inscripción' : 'Nueva Inscripción', formHtml, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: isEditing ? 'Actualizar' : 'Inscribir', class: 'button-primary', action: () => handleSaveInscripcion(inscripcion?.id_inscripcion) },
+    ]);
+}
+
+async function handleSaveInscripcion(id?: number) {
+    const id_alumno = (document.getElementById('insc-alumno') as HTMLSelectElement)?.value;
+    const id_curso = (document.getElementById('insc-curso') as HTMLSelectElement)?.value;
+    const fecha = (document.getElementById('insc-fecha') as HTMLInputElement)?.value;
+    const estado = (document.getElementById('insc-estado') as HTMLSelectElement)?.value;
+    const observaciones = (document.getElementById('insc-obs') as HTMLTextAreaElement)?.value;
+
+    if (!id && (!id_alumno || !id_curso)) { alert('Selecciona un alumno y un curso.'); return; }
+
+    const body: any = { fecha_inscripcion: fecha, estado, observaciones: observaciones || null };
+    if (id) { body.id_inscripcion = id; }
+    else { body.id_alumno = id_alumno; body.id_curso = id_curso; }
+
+    try {
+        const res = await fetch('api/inscripciones_api.php', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || `Error HTTP: ${res.status}`);
+        alert(result.message || (id ? 'Inscripción actualizada.' : 'Inscripción registrada.'));
+        hideModal();
+        await fetchInscripciones();
+        renderInscripcionTable(inscripciones);
+    } catch (e) { alert(`Error: ${e instanceof Error ? e.message : String(e)}`); }
+}
+
+// ======================================================
+// PAGOS
+// ======================================================
+async function fetchPagos() {
+    const res = await fetch('api/pagos_api.php');
+    if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+    pagos = await res.json();
+}
+
+async function renderPagosView() {
+    appContent.innerHTML = '<p>Cargando pagos...</p>';
+    try {
+        await Promise.all([fetchPagos(), fetchStudents()]);
+    } catch (error) {
+        appContent.innerHTML = `<div class="content-header"><h2>Pagos</h2></div><div class="error-message"><strong>Error al cargar.</strong></div>`;
+        return;
+    }
+    appContent.innerHTML = '';
+
+    // Summary cards
+    const totalCobrado = pagos.filter(p => p.estado === 'pagado').reduce((s, p) => s + Number(p.monto), 0);
+    const totalPendiente = pagos.filter(p => p.estado === 'pendiente').reduce((s, p) => s + Number(p.monto), 0);
+    const totalVencido = pagos.filter(p => p.estado === 'vencido').reduce((s, p) => s + Number(p.monto), 0);
+
+    const header = document.createElement('div');
+    header.className = 'content-header';
+    header.innerHTML = `<h2>Pagos</h2>`;
+    const addBtn = document.createElement('button');
+    addBtn.className = 'button button-primary';
+    addBtn.innerHTML = '<i class="bi bi-plus-lg"></i> Registrar Pago';
+    addBtn.onclick = () => showAddPagoModal();
+    header.appendChild(addBtn);
+    appContent.appendChild(header);
+
+    const summaryHtml = document.createElement('div');
+    summaryHtml.className = 'stats-grid';
+    summaryHtml.style.marginBottom = '20px';
+    summaryHtml.innerHTML = `
+        <div class="stat-card">
+            <div class="stat-icon" style="background:linear-gradient(135deg,#43e97b,#38f9d7);"><i class="bi bi-check-circle-fill"></i></div>
+            <div class="stat-info"><span class="stat-value">$${totalCobrado.toLocaleString('es-AR')}</span><span class="stat-label">Cobrado</span></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon" style="background:linear-gradient(135deg,#f6d365,#fda085);"><i class="bi bi-clock-fill"></i></div>
+            <div class="stat-info"><span class="stat-value">$${totalPendiente.toLocaleString('es-AR')}</span><span class="stat-label">Pendiente</span></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon" style="background:linear-gradient(135deg,#f54ea2,#ff7676);"><i class="bi bi-exclamation-circle-fill"></i></div>
+            <div class="stat-info"><span class="stat-value">$${totalVencido.toLocaleString('es-AR')}</span><span class="stat-label">Vencido</span></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon" style="background:linear-gradient(135deg,#667eea,#764ba2);"><i class="bi bi-receipt"></i></div>
+            <div class="stat-info"><span class="stat-value">${pagos.length}</span><span class="stat-label">Total Registros</span></div>
+        </div>`;
+    appContent.appendChild(summaryHtml);
+
+    const searchContainer = document.createElement('div');
+    searchContainer.className = 'search-input-container';
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por alumno o concepto..." id="pagos-search-input">`;
+    appContent.appendChild(searchContainer);
+
+    const tableContainer = document.createElement('div');
+    tableContainer.id = 'pagos-table-container';
+    appContent.appendChild(tableContainer);
+    renderPagoTable(pagos);
+
+    const searchInput = document.getElementById('pagos-search-input') as HTMLInputElement;
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = (e.target as HTMLInputElement).value.toLowerCase();
+            renderPagoTable(pagos.filter(p =>
+                p.alumno_nombre.toLowerCase().includes(q) || p.alumno_apellido.toLowerCase().includes(q) ||
+                p.concepto.toLowerCase().includes(q) || p.alumno_dni.includes(q)
+            ));
+        });
+    }
+}
+
+function renderPagoTable(data: Pago[]) {
+    const container = document.getElementById('pagos-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">No se encontraron pagos.</p>';
+        return;
+    }
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Alumno</th><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Método</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(p => `
+                    <tr>
+                        <td>${p.alumno_nombre} ${p.alumno_apellido}</td>
+                        <td>${p.concepto}</td>
+                        <td><strong>$${Number(p.monto).toLocaleString('es-AR')}</strong></td>
+                        <td>${new Date(p.fecha_pago + 'T00:00:00Z').toLocaleDateString('es-ES')}</td>
+                        <td>${p.metodo_pago}</td>
+                        <td><span class="badge ${ESTADO_BADGE[p.estado] || 'badge-info'}">${p.estado}</span></td>
+                        <td>
+                            <a href="#" class="action-link" onclick="event.preventDefault(); window.editPago(${p.id_pago})">Editar</a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deletePago(${p.id_pago})">Eliminar</a>
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+async function showAddPagoModal(pago?: Pago) {
+    if (students.length === 0) { try { await fetchStudents(); } catch (_) {} }
+    const isEditing = !!pago;
+    const studentOptions = students.map(s => `<option value="${s.id_alumno}" ${pago?.id_alumno === s.id_alumno ? 'selected' : ''}>${s.nombre} ${s.apellido} (${s.dni})</option>`).join('');
+    const metodoPagoOptions = ['efectivo','transferencia','tarjeta','otro'].map(m => `<option value="${m}" ${(pago?.metodo_pago||'efectivo')===m?'selected':''}>${m}</option>`).join('');
+    const estadoPagoOptions = ['pagado','pendiente','vencido'].map(e => `<option value="${e}" ${(pago?.estado||'pagado')===e?'selected':''}>${e}</option>`).join('');
+    const formHtml = `
+        <form id="pago-form">
+            <div class="form-group"><label for="pago-alumno">Alumno *</label>
+                <select id="pago-alumno"><option value="">-- Seleccionar --</option>${studentOptions}</select>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="pago-monto">Monto *</label><input type="number" id="pago-monto" value="${pago?.monto || ''}" min="0" step="0.01" placeholder="0.00"></div>
+                <div class="form-group"><label for="pago-fecha">Fecha de Pago</label><input type="date" id="pago-fecha" value="${pago?.fecha_pago || new Date().toISOString().substring(0,10)}"></div>
+            </div>
+            <div class="form-group"><label for="pago-concepto">Concepto *</label><input type="text" id="pago-concepto" value="${pago?.concepto || ''}" placeholder="Ej: Cuota Marzo 2026"></div>
+            <div class="form-row">
+                <div class="form-group"><label for="pago-metodo">Método de Pago</label><select id="pago-metodo">${metodoPagoOptions}</select></div>
+                <div class="form-group"><label for="pago-estado">Estado</label><select id="pago-estado">${estadoPagoOptions}</select></div>
+            </div>
+            <div class="form-group"><label for="pago-obs">Observaciones</label><textarea id="pago-obs" rows="2">${pago?.observaciones || ''}</textarea></div>
+        </form>`;
+    showModal(isEditing ? 'Editar Pago' : 'Registrar Pago', formHtml, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: isEditing ? 'Actualizar' : 'Guardar', class: 'button-primary', action: () => handleSavePago(pago?.id_pago) },
+    ]);
+}
+
+async function handleSavePago(id?: number) {
+    const id_alumno = (document.getElementById('pago-alumno') as HTMLSelectElement)?.value;
+    const monto = (document.getElementById('pago-monto') as HTMLInputElement)?.value;
+    const concepto = (document.getElementById('pago-concepto') as HTMLInputElement)?.value;
+    const fecha_pago = (document.getElementById('pago-fecha') as HTMLInputElement)?.value;
+    const metodo_pago = (document.getElementById('pago-metodo') as HTMLSelectElement)?.value;
+    const estado = (document.getElementById('pago-estado') as HTMLSelectElement)?.value;
+    const observaciones = (document.getElementById('pago-obs') as HTMLTextAreaElement)?.value;
+
+    if (!id_alumno || !monto || !concepto) { alert('Alumno, monto y concepto son obligatorios.'); return; }
+
+    const body: any = { id_alumno, monto: parseFloat(monto), concepto, fecha_pago, metodo_pago, estado, observaciones: observaciones || null };
+    if (id) body.id_pago = id;
+
+    try {
+        const res = await fetch('api/pagos_api.php', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || `Error HTTP: ${res.status}`);
+        alert(result.message || (id ? 'Pago actualizado.' : 'Pago registrado.'));
+        hideModal();
+        await renderPagosView();
+    } catch (e) { alert(`Error: ${e instanceof Error ? e.message : String(e)}`); }
+}
+
+// ======================================================
+// ASISTENCIA (Attendance)
+// ======================================================
+async function renderAsistenciaView() {
+    appContent.innerHTML = '<p>Cargando módulos de asistencia...</p>';
+    try {
+        if (courses.length === 0) await fetchCourses();
+    } catch (e) {
+        appContent.innerHTML = '<div class="error-message">Error al cargar cursos para asistencia.</div>';
+        return;
+    }
+
+    appContent.innerHTML = `
+        <div class="content-header">
+            <h2>Asistencia</h2>
+            <div class="view-tabs">
+                <button class="tab-btn ${attendanceSubView === 'tomar' ? 'active' : ''}" onclick="window.setAttendanceSubView('tomar')">Tomar Lista</button>
+                <button class="tab-btn ${attendanceSubView === 'historial' ? 'active' : ''}" onclick="window.setAttendanceSubView('historial')">Historial</button>
+            </div>
+        </div>
+        <div id="attendance-container"></div>
+    `;
+
+    if (attendanceSubView === 'tomar') {
+        renderTomarAsistencia();
+    } else {
+        renderHistorialAsistencia();
+    }
+}
+
+async function renderTomarAsistencia() {
+    const container = document.getElementById('attendance-container');
+    if (!container) return;
+
+    const today = new Date().toISOString().split('T')[0];
+    
+    container.innerHTML = `
+        <div class="attendance-controls card">
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Seleccionar Curso</label>
+                    <select id="att-curso-select">
+                        <option value="">-- Seleccionar Curso --</option>
+                        ${courses.map(c => `<option value="${c.id_curso}">${c.nombre}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Fecha</label>
+                    <input type="date" id="att-fecha-input" value="${today}">
+                </div>
+                <div class="form-group" style="align-self: flex-end;">
+                    <button class="button button-primary" onclick="window.loadAttendanceList()"><i class="bi bi-search"></i> Cargar Lista</button>
+                </div>
+            </div>
+        </div>
+        <div id="attendance-list-container"></div>
+    `;
+}
+
+let attendanceList: AsistenciaAlumno[] = [];
+
+(window as any).loadAttendanceList = async () => {
+    const cursoId = (document.getElementById('att-curso-select') as HTMLSelectElement).value;
+    const fecha = (document.getElementById('att-fecha-input') as HTMLInputElement).value;
+
+    if (!cursoId || !fecha) {
+        alert('Seleccione un curso y una fecha.');
+        return;
+    }
+
+    const listContainer = document.getElementById('attendance-list-container');
+    if (listContainer) listContainer.innerHTML = '<p>Cargando alumnos...</p>';
+
+    try {
+        const res = await fetch(`api/asistencias_api.php?id_curso=${cursoId}&fecha=${fecha}`);
+        attendanceList = await res.json();
+        renderAttendanceGrid();
+    } catch (e) {
+        if (listContainer) listContainer.innerHTML = '<p class="error-message">Error al cargar la lista.</p>';
+    }
+};
+
+function renderAttendanceGrid() {
+    const container = document.getElementById('attendance-list-container');
+    if (!container) return;
+
+    if (attendanceList.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>No hay alumnos inscriptos activos en este curso.</p></div>';
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="attendance-header-actions">
+            <span>Total Alumnos: <strong>${attendanceList.length}</strong></span>
+            <button class="button button-primary" onclick="window.saveAttendance()"><i class="bi bi-cloud-check-fill"></i> Guardar Asistencia</button>
+        </div>
+        <div class="attendance-grid">
+            ${attendanceList.map((a, index) => `
+                <div class="attendance-card">
+                    <div class="att-avatar">${a.nombre[0]}${a.apellido[0]}</div>
+                    <div class="att-info">
+                        <span class="att-name">${a.apellido}, ${a.nombre}</span>
+                        <span class="att-dni">DNI: ${a.dni}</span>
+                    </div>
+                    <div class="att-actions">
+                        <div class="att-btn-group">
+                            <button class="att-btn att-presente ${a.estado === 'presente' ? 'active' : ''}" onclick="window.updateAttState(${index}, 'presente')">P</button>
+                            <button class="att-btn att-ausente ${a.estado === 'ausente' ? 'active' : ''}" onclick="window.updateAttState(${index}, 'ausente')">A</button>
+                            <button class="att-btn att-justificado ${a.estado === 'justificado' ? 'active' : ''}" onclick="window.updateAttState(${index}, 'justificado')">J</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
+(window as any).updateAttState = (index: number, state: 'presente' | 'ausente' | 'justificado') => {
+    attendanceList[index].estado = state;
+    renderAttendanceGrid();
+};
+
+(window as any).saveAttendance = async () => {
+    const cursoId = (document.getElementById('att-curso-select') as HTMLSelectElement).value;
+    const fecha = (document.getElementById('att-fecha-input') as HTMLInputElement).value;
+
+    const payload = {
+        id_curso: parseInt(cursoId),
+        fecha: fecha,
+        registros: attendanceList.map(a => ({
+            id_alumno: a.id_alumno,
+            estado: a.estado,
+            observaciones: a.observaciones || ''
+        }))
+    };
+
+    try {
+        const res = await fetch('api/asistencias_api.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        if (res.ok) {
+            alert(result.message);
+        } else {
+            alert('Error: ' + result.error);
+        }
+    } catch (e) {
+        alert('Error de conexión al guardar.');
+    }
+};
+
+async function renderHistorialAsistencia() {
+    const container = document.getElementById('attendance-container');
+    if (!container) return;
+
+    container.innerHTML = `
+        <div class="attendance-controls card">
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Seleccionar Curso</label>
+                    <select id="hist-curso-select" onchange="window.loadAttendanceHistory()">
+                        <option value="">-- Seleccionar Curso --</option>
+                        ${courses.map(c => `<option value="${c.id_curso}">${c.nombre}</option>`).join('')}
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div id="attendance-history-container"></div>
+    `;
+}
+
+(window as any).loadAttendanceHistory = async () => {
+    const cursoId = (document.getElementById('hist-curso-select') as HTMLSelectElement).value;
+    if (!cursoId) return;
+
+    const container = document.getElementById('attendance-history-container');
+    if (container) container.innerHTML = '<p>Cargando historial...</p>';
+
+    try {
+        const res = await fetch(`api/asistencias_api.php?id_curso=${cursoId}`);
+        const history: AsistenciaResumen[] = await res.json();
+        
+        if (history.length === 0) {
+            if (container) container.innerHTML = '<p class="empty-state">No hay registros de asistencia para este curso.</p>';
+            return;
+        }
+
+        if (container) {
+            container.innerHTML = `
+                <table class="data-table" style="margin-top: 1rem;">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Total Alumnos</th>
+                            <th>Presentes</th>
+                            <th>Ausentes</th>
+                            <th>Justificados</th>
+                            <th>% Asistencia</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${history.map(h => {
+                            const percent = Math.round((h.presentes / h.total) * 100);
+                            return `
+                                <tr>
+                                    <td>${new Date(h.fecha + 'T00:00:00Z').toLocaleDateString('es-ES')}</td>
+                                    <td>${h.total}</td>
+                                    <td style="color: var(--success); font-weight: bold;">${h.presentes}</td>
+                                    <td style="color: var(--danger); font-weight: bold;">${h.ausentes}</td>
+                                    <td style="color: var(--warning); font-weight: bold;">${h.justificados}</td>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 8px;">
+                                            <div style="flex: 1; height: 8px; background: #eee; border-radius: 4px; overflow: hidden;">
+                                                <div style="width: ${percent}%; height: 100%; background: ${percent > 70 ? 'var(--success)' : percent > 40 ? 'var(--warning)' : 'var(--danger)'}"></div>
+                                            </div>
+                                            <span>${percent}%</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <button class="action-link" onclick="window.viewDayAttendance('${h.fecha}', ${cursoId})">Ver Detalle</button>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+    } catch (e) {
+        if (container) container.innerHTML = '<p class="error-message">Error al cargar el historial.</p>';
+    }
+};
+
+(window as any).viewDayAttendance = (fecha: string, cursoId: number) => {
+    attendanceSubView = 'tomar';
+    renderAsistenciaView().then(() => {
+        (document.getElementById('att-curso-select') as HTMLSelectElement).value = cursoId.toString();
+        (document.getElementById('att-fecha-input') as HTMLInputElement).value = fecha;
+        (window as any).loadAttendanceList();
+    });
+};
+
+(window as any).setAttendanceSubView = (subView: 'tomar' | 'historial') => {
+    attendanceSubView = subView;
+    renderAsistenciaView();
+};
+
+// ======================================================
+// GLOBAL WINDOW BINDINGS (for inline onclick)
+// ======================================================
+(window as any).navigateTo = navigateTo;
+
+(window as any).editStudent = (id: number) => {
+    const s = students.find(x => x.id_alumno === id);
+    if (s) showAddStudentModal(s);
+};
+(window as any).deleteStudent = async (id: number) => {
+    if (!confirm('¿Eliminar este alumno? Esta acción no se puede deshacer.')) return;
+    try {
+        const res = await fetch('api/alumnos_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_alumno: id }) });
+        if (res.ok) { await fetchStudents(); renderStudentTable(students); }
+        else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
+    } catch (e) { alert('Error de conexión.'); }
+};
+
+(window as any).editTeacher = (id: number) => { const t = teachers.find(x => x.id_profesor === id); if(t) showAddTeacherModal(t); };
+(window as any).deleteTeacher = (id: number) => { if(confirm('¿Eliminar profesor?')) { fetch('api/profesores_api.php', { method:'DELETE', body:JSON.stringify({id_profesor:id}) }).then(() => { fetchTeachers(); renderTeacherTable(teachers); }); } };
+
+(window as any).editCourse = (id: number) => { const c = courses.find(x => x.id_curso === id); if(c) showAddCourseModal(c); };
+(window as any).deleteCourse = (id: number) => { if(confirm('¿Eliminar curso?')) { fetch('api/cursos_api.php', { method:'DELETE', body:JSON.stringify({id_curso:id}) }).then(() => { fetchCourses(); renderCoursesView(); }); } };
+(window as any).viewCourseDetail = viewCourseDetail;
+
+(window as any).viewTeacherProfile = viewTeacherProfile;
+
+(window as any).viewStudentProfile = async (id: number) => {
+    const student = students.find(s => s.id_alumno === id);
+    if (!student) return;
+
+    showModal(`Perfil de Alumno: ${student.nombre} ${student.apellido}`, '<p>Cargando historial...</p>', [
+        { text: 'Cerrar', class: 'button-secondary', action: hideModal }
+    ]);
+
+    try {
+        // Ensure data is loaded
+        if (inscripciones.length === 0) await fetchInscripciones();
+        if (pagos.length === 0) await fetchPagos();
+        
+        const myInscripciones = inscripciones.filter(i => i.id_alumno === id);
+        
+        const contentHtml = `
+            <div class="profile-container">
+                <div class="profile-header">
+                    <div class="profile-avatar">${student.nombre[0]}${student.apellido[0]}</div>
+                    <div class="profile-info">
+                        <h3>${student.nombre} ${student.apellido}</h3>
+                        <p>DNI: ${student.dni} | CUIL: ${student.cuil || '-'}</p>
+                    </div>
+                </div>
+                
+                <div class="profile-tabs" style="margin-bottom:15px;">
+                    <button class="profile-tab active" data-tab="info" onclick="window.updateProfileTab('info', ${id})"><i class="bi bi-info-circle"></i> Info</button>
+                    <button class="profile-tab" data-tab="inscripciones" onclick="window.updateProfileTab('inscripciones', ${id})"><i class="bi bi-card-checklist"></i> Inscripciones (${myInscripciones.length})</button>
+                    <button class="profile-tab" data-tab="pagos" onclick="window.updateProfileTab('pagos', ${id})"><i class="bi bi-currency-dollar"></i> Pagos</button>
+                </div>
+                
+                <div id="profile-tab-content" class="profile-content">
+                    <!-- Dynamic content here -->
+                </div>
+            </div>
+        `;
+        
+        modalBodyEl.innerHTML = contentHtml;
+        (window as any).updateProfileTab('info', id);
+
+    } catch (err) {
+        modalBodyEl.innerHTML = `<div class="error-message">Error al cargar el perfil: ${err}</div>`;
+    }
+};
+
+(window as any).updateProfileTab = (tab: string, studentId: number) => {
+    const student = students.find(s => s.id_alumno === studentId);
+    if (!student) return;
+
+    // Update active tab UI
+    document.querySelectorAll('.profile-tab').forEach(t => {
+        if (t.getAttribute('data-tab') === tab) t.classList.add('active');
+        else t.classList.remove('active');
+    });
+
+    const contentEl = document.getElementById('profile-tab-content');
+    if (!contentEl) return;
+
+    if (tab === 'info') {
+        contentEl.innerHTML = `
+            <div class="info-grid">
+                <div class="info-item"><span class="info-label">Email</span><span class="info-value">${student.correo_electronico}</span></div>
+                <div class="info-item"><span class="info-label">Teléfono</span><span class="info-value">${student.telefono || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Sexo</span><span class="info-value">${student.sexo || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Fec. Nacimiento</span><span class="info-value">${student.fecha_nacimiento || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Domicilio</span><span class="info-value">${student.domicilio || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Localidad</span><span class="info-value">${student.localidad || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Nacionalidad</span><span class="info-value">${student.nacionalidad || '-'}</span></div>
+                <div class="info-item"><span class="info-label">Nivel Estudios</span><span class="info-value">${student.nivel_estudios || '-'}</span></div>
+            </div>
+        `;
+    } else if (tab === 'inscripciones') {
+        const myInscripciones = inscripciones.filter(i => i.id_alumno === studentId);
+        if (myInscripciones.length === 0) {
+            contentEl.innerHTML = '<p class="text-muted">No hay inscripciones registradas.</p>';
+        } else {
+            contentEl.innerHTML = `
+                <table class="data-table small-table">
+                    <thead><tr><th>Curso</th><th>Fecha</th><th>Estado</th></tr></thead>
+                    <tbody>
+                        ${myInscripciones.map(i => `
+                            <tr>
+                                <td>${i.curso_nombre}</td>
+                                <td>${new Date(i.fecha_inscripcion).toLocaleDateString()}</td>
+                                <td><span class="badge ${ESTADO_BADGE[i.estado] || 'badge-info'}">${i.estado}</span></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+    } else if (tab === 'pagos') {
+        const myPagos = pagos.filter(p => p.id_alumno === studentId);
+        const totalPagado = myPagos.filter(p => p.estado === 'pagado').reduce((sum, p) => sum + Number(p.monto), 0);
+        const totalPendiente = myPagos.filter(p => p.estado === 'pendiente').reduce((sum, p) => sum + Number(p.monto), 0);
+        
+        contentEl.innerHTML = `
+            <div class="profile-stats">
+                <div class="pstat-card"><span class="pstat-value text-success">$${totalPagado.toLocaleString()}</span><span class="pstat-label">Total Pagado</span></div>
+                <div class="pstat-card"><span class="pstat-value text-warning">$${totalPendiente.toLocaleString()}</span><span class="pstat-label">Pendiente</span></div>
+                <div class="pstat-card"><span class="pstat-value">${myPagos.length}</span><span class="pstat-label">Transidacciones</span></div>
+            </div>
+            <table class="data-table small-table">
+                <thead><tr><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Estado</th></tr></thead>
+                <tbody>
+                    ${myPagos.map(p => `
+                        <tr>
+                            <td>${p.concepto}</td>
+                            <td>$${Number(p.monto).toLocaleString()}</td>
+                            <td>${new Date(p.fecha_pago).toLocaleDateString()}</td>
+                            <td><span class="badge ${ESTADO_BADGE[p.estado] || 'badge-info'}">${p.estado}</span></td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    }
+};
+
+(window as any).editInscripcion = (id: number) => {
+    const i = inscripciones.find(x => x.id_inscripcion === id);
+    if (i) showAddInscripcionModal(i);
+};
+(window as any).deleteInscripcion = async (id: number) => {
+    if (!confirm('¿Eliminar esta inscripción?')) return;
+    try {
+        const res = await fetch('api/inscripciones_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_inscripcion: id }) });
+        if (res.ok) { await fetchInscripciones(); renderInscripcionTable(inscripciones); }
+        else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
+    } catch (e) { alert('Error de conexión.'); }
+};
+
+(window as any).editPago = async (id: number) => {
+    const p = pagos.find(x => x.id_pago === id);
+    if (p) await showAddPagoModal(p);
+};
+(window as any).deletePago = async (id: number) => {
+    if (!confirm('¿Eliminar este pago?')) return;
+    try {
+        const res = await fetch('api/pagos_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_pago: id }) });
+        if (res.ok) { await renderPagosView(); }
+        else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
+    } catch (e) { alert('Error de conexión.'); }
+};
+
+// ======================================================
+// APP INIT
+// ======================================================
+document.addEventListener('DOMContentLoaded', () => {
+    if (modalCloseButton) modalCloseButton.onclick = hideModal;
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modalOverlay && !modalOverlay.classList.contains('hidden')) hideModal();
+    });
+    if (modalOverlay) {
+        modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) hideModal(); });
+    }
+    renderNav();
+    renderContent();
+});
+
+(window as any).handleImportExcel = async (event: any) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        try {
+            const data = new Uint8Array(e.target?.result as ArrayBuffer);
+            const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const json: any[] = XLSX.utils.sheet_to_json(sheet);
+
+            if (json.length === 0) {
+                alert('Archivo vacío.');
+                return;
+            }
+
+            // User mapping helper
+            const getVal = (row: any, keys: string[]) => {
+                const k = Object.keys(row).find(rk => keys.some(expected => rk.toLowerCase().includes(expected.toLowerCase())));
+                return k ? row[k] : null;
+            };
+
+            const mapped = json.map(row => {
+                const cuil = getVal(row, ['cuil'])?.toString() || '';
+                const dni = getVal(row, ['dni'])?.toString() || cuil.replace(/\D/g, '').slice(-8) || '';
+                
+                return {
+                    nombre: getVal(row, ['nombre']),
+                    apellido: getVal(row, ['apellido']),
+                    dni: dni,
+                    cuil: cuil,
+                    sexo: getVal(row, ['sexo']),
+                    correo_electronico: getVal(row, ['email', 'correo']) || `${dni}@test.com`, // Fallback if no email
+                    telefono: getVal(row, ['teléfono', 'celular']),
+                    domicilio: getVal(row, ['domicilio', 'dirección']),
+                    localidad: getVal(row, ['localidad']),
+                    fecha_nacimiento: getVal(row, ['nacimiento']) instanceof Date 
+                        ? (getVal(row, ['nacimiento']) as Date).toISOString().split('T')[0]
+                        : getVal(row, ['nacimiento']),
+                    lugar_nacimiento: getVal(row, ['lugar de nacimiento']),
+                    nacionalidad: getVal(row, ['nacionalidad']),
+                    nivel_estudios: getVal(row, ['nivel de estudios'])
+                };
+            }).filter(s => s.nombre && s.apellido);
+
+            if (!confirm(`Se encontraron ${mapped.length} alumnos. ¿Importar?`)) return;
+
+            const id_curso = (document.getElementById('import-course-select') as HTMLSelectElement)?.value;
+            const payload = id_curso ? { id_curso: parseInt(id_curso), students: mapped } : mapped;
+
+            const res = await fetch('api/alumnos_api.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await res.json();
+            alert(result.message || result.error);
+            await fetchStudents();
+            renderStudentsView();
+        } catch (err) {
+            console.error(err);
+            alert('Error al procesar el archivo.');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+    event.target.value = '';
+};
+
