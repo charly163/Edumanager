@@ -68,6 +68,39 @@ CREATE TABLE IF NOT EXISTS inscripciones (
 );
 
 -- =============================================
+-- PREINSCRIPCIONES EXPO (Ciclo Lectivo 2027)
+-- =============================================
+CREATE TABLE IF NOT EXISTS preinscripciones (
+    id_preinscripcion INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    apellido VARCHAR(100) NOT NULL,
+    dni VARCHAR(20) NOT NULL,
+    cuil VARCHAR(25) NULL,
+    sexo VARCHAR(30) NULL,
+    correo_electronico VARCHAR(150) NOT NULL,
+    telefono VARCHAR(30) NOT NULL,
+    domicilio VARCHAR(200) NULL,
+    localidad VARCHAR(100) NULL,
+    fecha_nacimiento DATE NULL,
+    nivel_estudios VARCHAR(100) NULL,
+    curso_codigo VARCHAR(50) NULL,
+    curso_nombre VARCHAR(255) NOT NULL,
+    familia_profesional VARCHAR(120) NULL,
+    turno_preferido VARCHAR(50) NULL,
+    dias_horarios VARCHAR(150) NULL,
+    dni_frente_url VARCHAR(255) NULL,
+    dni_dorso_url VARCHAR(255) NULL,
+    analitico_url VARCHAR(255) NULL,
+    observaciones TEXT NULL,
+    estado ENUM('pendiente', 'revisada', 'confirmada', 'en_lista_espera', 'descartada') NOT NULL DEFAULT 'pendiente',
+    id_alumno_convertido INT NULL,
+    fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_pre_dni (dni),
+    INDEX idx_pre_curso (curso_nombre(100)),
+    INDEX idx_pre_estado (estado)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================
 -- PAGOS
 -- =============================================
 CREATE TABLE IF NOT EXISTS pagos (
@@ -98,3 +131,36 @@ CREATE TABLE IF NOT EXISTS asistencias (
     FOREIGN KEY (id_alumno) REFERENCES alumnos(id_alumno) ON DELETE CASCADE,
     FOREIGN KEY (id_curso) REFERENCES cursos(id_curso) ON DELETE CASCADE
 );
+
+-- =============================================
+-- PREINSCRIPCIONES EXPO (Ciclo Lectivo 2027)
+-- =============================================
+CREATE TABLE IF NOT EXISTS preinscripciones (
+    id_preinscripcion INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    apellido VARCHAR(100) NOT NULL,
+    dni VARCHAR(20) NOT NULL,
+    cuil VARCHAR(25) NULL,
+    sexo VARCHAR(30) NULL,
+    correo_electronico VARCHAR(150) NOT NULL,
+    telefono VARCHAR(30) NOT NULL,
+    domicilio VARCHAR(200) NULL,
+    localidad VARCHAR(100) NULL,
+    fecha_nacimiento DATE NULL,
+    nivel_estudios VARCHAR(100) NULL,
+    curso_codigo VARCHAR(50) NULL,
+    curso_nombre VARCHAR(255) NOT NULL,
+    familia_profesional VARCHAR(120) NULL,
+    turno_preferido VARCHAR(50) NULL,
+    dias_horarios VARCHAR(150) NULL,
+    dni_frente_url VARCHAR(255) NULL,
+    dni_dorso_url VARCHAR(255) NULL,
+    analitico_url VARCHAR(255) NULL,
+    observaciones TEXT NULL,
+    estado ENUM('pendiente', 'revisada', 'confirmada', 'en_lista_espera', 'descartada') NOT NULL DEFAULT 'pendiente',
+    id_alumno_convertido INT NULL,
+    fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_pre_dni (dni),
+    INDEX idx_pre_curso (curso_nombre(100)),
+    INDEX idx_pre_estado (estado)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

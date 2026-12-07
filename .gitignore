@@ -20,3 +20,5 @@ uploads/*
 list_courses.php
 test_mass_enrollment.php
 test_*.php
+Edumanager/
+elephant-goldfish-model/

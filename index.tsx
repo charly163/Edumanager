@@ -101,6 +101,33 @@ interface AsistenciaResumen {
     justificados: number;
 }
 
+interface Preinscripcion {
+    id_preinscripcion: number;
+    nombre: string;
+    apellido: string;
+    dni: string;
+    cuil?: string;
+    sexo?: string;
+    correo_electronico: string;
+    telefono: string;
+    domicilio?: string;
+    localidad?: string;
+    fecha_nacimiento?: string;
+    nivel_estudios?: string;
+    curso_codigo?: string;
+    curso_nombre: string;
+    familia_profesional?: string;
+    turno_preferido?: string;
+    dias_horarios?: string;
+    dni_frente_url?: string;
+    dni_dorso_url?: string;
+    analitico_url?: string;
+    observaciones?: string;
+    estado: 'pendiente' | 'revisada' | 'confirmada' | 'en_lista_espera' | 'descartada';
+    id_alumno_convertido?: number;
+    fecha_creacion: string;
+}
+
 interface NavItem {
     id: string;
     label: string;
@@ -114,9 +141,11 @@ let teachers: Teacher[] = [];
 let courses: Course[] = [];
 let inscripciones: Inscripcion[] = [];
 let pagos: Pago[] = [];
+let preinscripciones: Preinscripcion[] = [];
 
 const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Panel de Control', icon: 'bi-grid-1x2-fill' },
+    { id: 'preenrollments', label: 'Preinscripciones Expo', icon: 'bi-stars' },
     { id: 'students', label: 'Alumnos', icon: 'bi-people-fill' },
     { id: 'teachers', label: 'Profesores', icon: 'bi-person-badge-fill' },
     { id: 'courses', label: 'Cursos', icon: 'bi-book-fill' },
@@ -129,6 +158,7 @@ const navItems: NavItem[] = [
 
 const viewDisplayNames: { [key: string]: string } = {
     dashboard: 'Panel de Control',
+    preenrollments: 'Preinscripciones Expo 2027',
     students: 'Alumnos',
     teachers: 'Profesores',
     courses: 'Cursos',
@@ -186,6 +216,7 @@ async function renderContent() {
     appContent.innerHTML = '';
     switch (currentView) {
         case 'dashboard': await renderDashboardView(); break;
+        case 'preenrollments': await renderPreinscripcionesView(); break;
         case 'students': await renderStudentsView(); break;
         case 'teachers': await renderTeachersView(); break;
         case 'courses': await renderCoursesView(); break;
@@ -232,27 +263,39 @@ function hideModal() {
 async function renderDashboardView() {
     appContent.innerHTML = '<p>Cargando datos...</p>';
     try {
-        const [sRes, tRes, cRes, iRes, pRes] = await Promise.all([
+        const [sRes, tRes, cRes, iRes, pRes, preRes] = await Promise.all([
             fetch('api/alumnos_api.php'),
             fetch('api/profesores_api.php'),
             fetch('api/cursos_api.php'),
             fetch('api/inscripciones_api.php'),
             fetch('api/pagos_api.php'),
+            fetch('api/preinscripciones_api.php'),
         ]);
         students = sRes.ok ? await sRes.json() : [];
         teachers = tRes.ok ? await tRes.json() : [];
         courses = cRes.ok ? await cRes.json() : [];
         inscripciones = iRes.ok ? await iRes.json() : [];
         pagos = pRes.ok ? await pRes.json() : [];
+        preinscripciones = preRes.ok ? await preRes.json() : [];
         const aRes = await fetch('api/asistencias_api.php');
         asistencias = aRes.ok ? await aRes.json() : [];
     } catch (e) {
-        students = []; teachers = []; courses = []; inscripciones = []; pagos = []; asistencias = [];
+        students = []; teachers = []; courses = []; inscripciones = []; pagos = []; asistencias = []; preinscripciones = [];
     }
 
     appContent.innerHTML = `
-        <div class="content-header"><h2>Panel de Control</h2></div>
+        <div class="content-header">
+            <h2>Panel de Control</h2>
+            <a href="expo.html" target="_blank" class="button button-primary" style="text-decoration:none;"><i class="bi bi-stars"></i> Ver Landing Expo</a>
+        </div>
         <div class="stats-grid">
+            <div class="stat-card" onclick="window.navigateTo('preenrollments')" style="cursor:pointer">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #6B7363, #A5C914);"><i class="bi bi-stars"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value">${preinscripciones.length}</span>
+                    <span class="stat-label">Preinscriptos Expo</span>
+                </div>
+            </div>
             <div class="stat-card" onclick="window.navigateTo('students')" style="cursor:pointer">
                 <div class="stat-icon" style="background: linear-gradient(135deg, #667eea, #764ba2);"><i class="bi bi-people-fill"></i></div>
                 <div class="stat-info">
@@ -333,6 +376,176 @@ async function renderDashboardView() {
             </div>
         </div>`;
 }
+
+// ======================================================
+// PREINSCRIPCIONES EXPO
+// ======================================================
+async function fetchPreinscripciones() {
+    const res = await fetch('api/preinscripciones_api.php');
+    if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+    preinscripciones = await res.json();
+}
+
+async function renderPreinscripcionesView() {
+    appContent.innerHTML = '<p>Cargando preinscripciones de la Expo...</p>';
+    try {
+        await fetchPreinscripciones();
+    } catch (e) {
+        appContent.innerHTML = `<div class="content-header"><h2>Preinscripciones Expo</h2></div><div class="error-message"><strong>Error al cargar preinscripciones.</strong></div>`;
+        return;
+    }
+
+    appContent.innerHTML = `
+        <div class="content-header">
+            <h2>Preinscripciones Expo (Ciclo 2027)</h2>
+            <a href="expo.html" target="_blank" class="button button-primary" style="text-decoration:none;"><i class="bi bi-box-arrow-up-right"></i> Abrir Landing Expo</a>
+        </div>
+        <div class="search-input-container" style="display:flex; gap:10px; align-items:center;">
+            <i class="bi bi-search"></i>
+            <input type="search" placeholder="Buscar por nombre, DNI o curso..." id="pre-search-input" style="flex:1;">
+            <select id="pre-estado-filter" style="padding:8px 12px; border-radius:6px; border:1px solid var(--border-color);">
+                <option value="">Todos los estados</option>
+                <option value="pendiente">Pendiente</option>
+                <option value="revisada">Documentación revisada</option>
+                <option value="confirmada">Confirmada (Alumno)</option>
+                <option value="en_lista_espera">Lista de espera</option>
+                <option value="descartada">Descartada</option>
+            </select>
+        </div>
+        <div id="preinscripciones-table-container"></div>
+    `;
+
+    const applyFilter = () => {
+        const q = ((document.getElementById('pre-search-input') as HTMLInputElement)?.value || '').toLowerCase();
+        const est = (document.getElementById('pre-estado-filter') as HTMLSelectElement)?.value || '';
+        const filtered = preinscripciones.filter(p => {
+            if (est && p.estado !== est) return false;
+            if (!q) return true;
+            return `${p.nombre} ${p.apellido} ${p.dni} ${p.curso_nombre}`.toLowerCase().includes(q);
+        });
+        renderPreinscripcionTable(filtered);
+    };
+
+    document.getElementById('pre-search-input')?.addEventListener('input', applyFilter);
+    document.getElementById('pre-estado-filter')?.addEventListener('change', applyFilter);
+    renderPreinscripcionTable(preinscripciones);
+}
+
+function renderPreinscripcionTable(data: Preinscripcion[]) {
+    const container = document.getElementById('preinscripciones-table-container');
+    if (!container) return;
+    if (data.length === 0) {
+        container.innerHTML = '<p style="color:var(--text-muted); margin-top:1rem;">Aún no hay preinscripciones registradas desde la Expo.</p>';
+        return;
+    }
+    const badgeMap: Record<string, string> = {
+        pendiente: 'badge-warning',
+        revisada: 'badge-info',
+        confirmada: 'badge-success',
+        en_lista_espera: 'badge-secondary',
+        descartada: 'badge-danger'
+    };
+    container.innerHTML = `
+        <table class="data-table">
+            <thead><tr><th>Comprobante</th><th>Postulante</th><th>DNI / Teléfono</th><th>Curso</th><th>Docs</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${data.map(p => {
+                    const docsCount = [p.dni_frente_url, p.dni_dorso_url, p.analitico_url].filter(Boolean).length;
+                    return `
+                        <tr>
+                            <td><span class="badge badge-secondary">PRE-${p.id_preinscripcion}</span></td>
+                            <td><strong>${p.apellido}, ${p.nombre}</strong><br><small class="text-muted">${p.correo_electronico}</small></td>
+                            <td>${p.dni}<br><small class="text-muted">${p.telefono}</small></td>
+                            <td><strong>${p.curso_nombre}</strong><br><small class="text-muted">${p.dias_horarios || '-'}</small></td>
+                            <td>${docsCount > 0 ? `<span class="badge badge-success">${docsCount}/3 adjuntos</span>` : '<span class="text-muted">Sin adjuntos</span>'}</td>
+                            <td><span class="badge ${badgeMap[p.estado] || 'badge-info'}">${p.estado}</span></td>
+                            <td class="actions-cell">
+                                <a href="#" class="action-link action-link-info" onclick="event.preventDefault(); window.viewPreinscripcion(${p.id_preinscripcion})"><i class="bi bi-eye"></i> Ver</a>
+                                ${!p.id_alumno_convertido ? `<a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.convertirPreAlumno(${p.id_preinscripcion})"><i class="bi bi-person-check"></i> Pasar a Alumnos</a>` : '<span class="text-muted" style="font-size:0.8rem;">En padrón</span>'}
+                                <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deletePreinscripcion(${p.id_preinscripcion})"><i class="bi bi-trash"></i></a>
+                            </td>
+                        </tr>`;
+                }).join('')}
+            </tbody>
+        </table>`;
+}
+
+(window as any).viewPreinscripcion = (id: number) => {
+    const p = preinscripciones.find(x => x.id_preinscripcion === id);
+    if (!p) return;
+    const docLink = (label: string, url?: string) => url
+        ? `<a href="${url}" target="_blank" class="button button-secondary" style="font-size:0.85rem; padding:6px 10px; text-decoration:none;"><i class="bi bi-file-earmark-arrow-down"></i> ${label}</a>`
+        : `<span class="text-muted">${label}: No adjuntado</span>`;
+
+    const body = `
+        <div class="info-grid">
+            <div class="info-item"><span class="info-label">Postulante</span><span class="info-value">${p.apellido}, ${p.nombre}</span></div>
+            <div class="info-item"><span class="info-label">DNI / CUIL</span><span class="info-value">${p.dni} ${p.cuil ? '· ' + p.cuil : ''}</span></div>
+            <div class="info-item"><span class="info-label">Teléfono</span><span class="info-value">${p.telefono}</span></div>
+            <div class="info-item"><span class="info-label">Email</span><span class="info-value">${p.correo_electronico}</span></div>
+            <div class="info-item"><span class="info-label">Domicilio / Localidad</span><span class="info-value">${p.domicilio || '-'} (${p.localidad || '-'})</span></div>
+            <div class="info-item"><span class="info-label">Nivel de estudios</span><span class="info-value">${p.nivel_estudios || '-'}</span></div>
+            <div class="info-item"><span class="info-label">Curso elegido</span><span class="info-value">${p.curso_nombre}</span></div>
+            <div class="info-item"><span class="info-label">Días y horario</span><span class="info-value">${p.dias_horarios || '-'}</span></div>
+        </div>
+        <div style="margin-top:1rem; display:flex; flex-wrap:wrap; gap:8px;">
+            ${docLink('DNI Frente', p.dni_frente_url)}
+            ${docLink('DNI Dorso', p.dni_dorso_url)}
+            ${docLink('Analítico / Certificado', p.analitico_url)}
+        </div>
+        <div class="form-group" style="margin-top:1rem;">
+            <label for="pre-modal-estado">Estado</label>
+            <select id="pre-modal-estado">
+                ${['pendiente', 'revisada', 'confirmada', 'en_lista_espera', 'descartada'].map(e => `<option value="${e}" ${p.estado === e ? 'selected' : ''}>${e}</option>`).join('')}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="pre-modal-obs">Observaciones</label>
+            <textarea id="pre-modal-obs" rows="2">${p.observaciones || ''}</textarea>
+        </div>
+    `;
+    showModal(`Preinscripción PRE-${p.id_preinscripcion}`, body, [
+        { text: 'Cerrar', class: 'button-secondary', action: hideModal },
+        {
+            text: 'Guardar estado',
+            class: 'button-primary',
+            action: async () => {
+                const estado = (document.getElementById('pre-modal-estado') as HTMLSelectElement).value;
+                const observaciones = (document.getElementById('pre-modal-obs') as HTMLTextAreaElement).value;
+                const res = await fetch('api/preinscripciones_api.php', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id_preinscripcion: id, estado, observaciones })
+                });
+                if (res.ok) { hideModal(); await renderPreinscripcionesView(); }
+                else { const err = await res.json(); alert(err.error || 'Error al actualizar'); }
+            }
+        }
+    ]);
+};
+
+(window as any).convertirPreAlumno = async (id: number) => {
+    if (!confirm('¿Pasar este preinscripto al padrón oficial de Alumnos?')) return;
+    const res = await fetch('api/preinscripciones_api.php', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_preinscripcion: id, action: 'convertir_alumno' })
+    });
+    const r = await res.json();
+    alert(r.message || r.error);
+    if (res.ok) await renderPreinscripcionesView();
+};
+
+(window as any).deletePreinscripcion = async (id: number) => {
+    if (!confirm('¿Eliminar esta preinscripción?')) return;
+    const res = await fetch('api/preinscripciones_api.php', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_preinscripcion: id })
+    });
+    if (res.ok) await renderPreinscripcionesView();
+    else { const r = await res.json(); alert(r.error || 'Error al eliminar'); }
+};
 
 // ======================================================
 // ALUMNOS (Students)
