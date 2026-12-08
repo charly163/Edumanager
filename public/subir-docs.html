@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subir Documentos - CFP N° 413</title>
+    <link rel="stylesheet" href="/css/expo.css">
+    <style>
+        .upload-container {
+            max-width: 600px;
+            margin: 3rem auto;
+            padding: 2rem;
+            background: var(--white);
+            border-radius: var(--radius-card);
+            box-shadow: 0 12px 40px rgba(42, 48, 36, 0.08);
+        }
+        .upload-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+        .upload-header h1 {
+            font-family: var(--font-serif);
+            color: var(--ink);
+            font-size: 1.8rem;
+            margin: 0 0 0.5rem;
+        }
+        .upload-header p {
+            color: var(--taupe);
+            font-size: 0.95rem;
+            margin: 0;
+        }
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+        .form-group label {
+            display: block;
+            font-weight: 600;
+            color: var(--ink);
+            margin-bottom: 0.4rem;
+            font-size: 0.9rem;
+        }
+        .form-group input[type="text"],
+        .form-group input[type="file"] {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid var(--border-soft);
+            border-radius: var(--border-radius-md);
+            font-size: 0.95rem;
+            font-family: var(--font-sans);
+        }
+        .form-group input[type="file"] {
+            background: var(--surface-sand-soft);
+        }
+        .upload-btn {
+            width: 100%;
+            padding: 0.85rem 1.25rem;
+            background: var(--sage);
+            color: var(--white);
+            border: none;
+            border-radius: var(--border-radius-md);
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s ease, transform 0.1s ease;
+        }
+        .upload-btn:hover {
+            background: var(--sage-deep);
+        }
+        .upload-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .message {
+            padding: 0.75rem 1rem;
+            border-radius: var(--border-radius-md);
+            margin-bottom: 1.25rem;
+            font-size: 0.9rem;
+        }
+        .message.success {
+            background: #D4F4DD;
+            color: #1E6B35;
+            border: 1px solid rgba(30, 107, 53, 0.2);
+        }
+        .message.error {
+            background: #FDECEA;
+            color: #B3261E;
+            border: 1px solid rgba(179, 38, 30, 0.2);
+        }
+        .back-link {
+            display: block;
+            text-align: center;
+            margin-top: 1.5rem;
+            color: var(--sage-deep);
+            text-decoration: none;
+            font-size: 0.9rem;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="upload-container">
+        <div class="upload-header">
+            <h1>Subir Documentos</h1>
+            <p>Completá tu preinscripción enviando DNI y analítico</p>
+        </div>
+        <div id="message"></div>
+        <form id="upload-form">
+            <div class="form-group">
+                <label for="token">Código de subida (token)</label>
+                <input type="text" id="token" placeholder="Pegá el código que te enviaron" required>
+            </div>
+            <div class="form-group">
+                <label for="dni_frente">DNI (frente)</label>
+                <input type="file" id="dni_frente" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+            </div>
+            <div class="form-group">
+                <label for="dni_dorso">DNI (dorso)</label>
+                <input type="file" id="dni_dorso" accept=".jpg,.jpeg,.png,.webp,.pdf">
+            </div>
+            <div class="form-group">
+                <label for="analitico">Analítico</label>
+                <input type="file" id="analitico" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+            </div>
+            <button type="submit" class="upload-btn">Subir Documentos</button>
+        </form>
+        <a href="expo.html" class="back-link">← Volver a la Expo</a>
+    </div>
+    <script>
+        const form = document.getElementById('upload-form');
+        const messageDiv = document.getElementById('message');
+        const submitBtn = form.querySelector('button[type="submit"]');
+
+        // Si el token viene en la URL, llenarlo automáticamente
+        const urlParams = new URLSearchParams(window.location.search);
+        const tokenFromUrl = urlParams.get('token');
+        if (tokenFromUrl) {
+            document.getElementById('token').value = tokenFromUrl;
+        }
+
+        function showMessage(msg, type) {
+            messageDiv.innerHTML = `<div class="message ${type}">${msg}</div>`;
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const token = document.getElementById('token').value.trim();
+            const dniFrente = document.getElementById('dni_frente').files[0];
+            const dniDorso = document.getElementById('dni_dorso').files[0];
+            const analitico = document.getElementById('analitico').files[0];
+
+            if (!token || !dniFrente || !analitico) {
+                showMessage('Por favor completá el token y los campos obligatorios (DNI frente y analítico).', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('dni_frente', dniFrente);
+            if (dniDorso) formData.append('dni_dorso', dniDorso);
+            formData.append('analitico', analitico);
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Subiendo...';
+
+            try {
+                const res = await fetch(`api/preinscripciones/upload-docs?token=${encodeURIComponent(token)}`, {
+                    method: 'POST',
+                    body: formData,
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showMessage('¡Documentos subidos correctamente! Gracias por completar tu preinscripción.', 'success');
+                    form.reset();
+                    if (tokenFromUrl) document.getElementById('token').value = tokenFromUrl;
+                } else {
+                    showMessage(data.error || 'Error al subir los documentos.', 'error');
+                }
+            } catch (err) {
+                showMessage('Error de conexión. Intentalo nuevamente.', 'error');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Subir Documentos';
+            }
+        });
+    </script>
+</body>
+</html>
