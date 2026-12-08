@@ -185,6 +185,7 @@ let users: Usuario[] = [];
 let currentView: string = 'dashboard';
 let attendanceSubView: 'tomar' | 'historial' = 'tomar';
 
+const appContainer = document.getElementById('app-container') as HTMLElement;
 const appNav = document.getElementById('app-nav') as HTMLElement;
 const appContent = document.getElementById('app-content') as HTMLElement;
 const modalOverlay = document.getElementById('modal-overlay') as HTMLElement;
@@ -293,8 +294,13 @@ async function checkAuth(): Promise<boolean> {
     return false;
 }
 
+function setLoginMode(on: boolean) {
+    appContainer?.classList.toggle('login-mode', on);
+    if (appNav) appNav.style.display = on ? 'none' : '';
+}
+
 function renderLoginView(errorMsg?: string) {
-    if (appNav) appNav.style.display = 'none';
+    setLoginMode(true);
     if (!appContent) return;
     appContent.innerHTML = `
         <div class="login-wrapper">
@@ -314,7 +320,10 @@ function renderLoginView(errorMsg?: string) {
                     </div>
                     <button type="submit" class="button button-primary login-submit">Ingresar</button>
                 </form>
-                <p class="login-footer"><a href="expo.html" target="_blank">Ver landing pública Expo →</a></p>
+                <p class="login-footer">
+                    <a href="expo.html" target="_blank">Ver landing pública Expo →</a>
+                    <span id="register-link-container"></span>
+                </p>
             </div>
         </div>`;
     const form = document.getElementById('login-form') as HTMLFormElement;
@@ -344,11 +353,106 @@ function renderLoginView(errorMsg?: string) {
             renderLoginView('Error de conexión con el servidor.');
         }
     });
+
+    // Verificar si hay usuarios para mostrar opción de registro
+    fetch('api/auth/check-users')
+        .then(r => r.ok ? r.json() : { hasUsers: true })
+        .then(data => {
+            const container = document.getElementById('register-link-container');
+            if (container && !data.hasUsers) {
+                container.innerHTML = ` &nbsp;·&nbsp; <a href="#" id="register-link">Crear usuario admin</a>`;
+                const link = document.getElementById('register-link');
+                if (link) {
+                    link.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        renderRegisterView();
+                    });
+                }
+            }
+        })
+        .catch(() => {});
+}
+
+function renderRegisterView(errorMsg?: string) {
+    setLoginMode(true);
+    if (!appContent) return;
+    appContent.innerHTML = `
+        <div class="login-wrapper">
+            <div class="login-card">
+                <img src="/assets/logo-cfp413.jpg" alt="Logo CFP 413" class="login-logo">
+                <h2>Crear usuario admin</h2>
+                <p class="login-sub">Configuración inicial del panel</p>
+                ${errorMsg ? `<div class="login-error">${errorMsg}</div>` : ''}
+                <form id="register-form" class="login-form">
+                    <div class="form-group">
+                        <label for="reg-usuario">Usuario (login)</label>
+                        <input type="text" id="reg-usuario" autocomplete="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-nombre">Nombre completo</label>
+                        <input type="text" id="reg-nombre" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-password">Contraseña</label>
+                        <input type="password" id="reg-password" autocomplete="new-password" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-password2">Confirmar contraseña</label>
+                        <input type="password" id="reg-password2" autocomplete="new-password" required>
+                    </div>
+                    <button type="submit" class="button button-primary login-submit">Crear usuario</button>
+                </form>
+                <p class="login-footer"><a href="#" id="back-to-login">Volver al login</a></p>
+            </div>
+        </div>`;
+    const form = document.getElementById('register-form') as HTMLFormElement;
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('button[type="submit"]') as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = 'Creando...';
+        try {
+            const usuario = (document.getElementById('reg-usuario') as HTMLInputElement).value.trim();
+            const nombre = (document.getElementById('reg-nombre') as HTMLInputElement).value.trim();
+            const password = (document.getElementById('reg-password') as HTMLInputElement).value;
+            const password2 = (document.getElementById('reg-password2') as HTMLInputElement).value;
+            if (password !== password2) {
+                renderRegisterView('Las contraseñas no coinciden.');
+                return;
+            }
+            if (password.length < 6) {
+                renderRegisterView('La contraseña debe tener al menos 6 caracteres.');
+                return;
+            }
+            const res = await fetch('api/auth/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ usuario, nombre, password }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                currentUser = data;
+                authenticated = true;
+                enterApp();
+            } else {
+                renderRegisterView(data.error || 'No se pudo crear el usuario.');
+            }
+        } catch (err) {
+            renderRegisterView('Error de conexión con el servidor.');
+        }
+    });
+    const backLink = document.getElementById('back-to-login');
+    if (backLink) {
+        backLink.addEventListener('click', (e) => {
+            e.preventDefault();
+            renderLoginView();
+        });
+    }
 }
 
 function enterApp() {
     authenticated = true;
-    if (appNav) appNav.style.display = '';
+    setLoginMode(false);
     const userBtn = document.getElementById('user-menu-button');
     if (userBtn && currentUser) userBtn.title = `Sesión: ${currentUser.nombre || currentUser.usuario} (${currentUser.rol})`;
     renderNav();
