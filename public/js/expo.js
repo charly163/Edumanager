@@ -41,7 +41,7 @@
         try {
             const [coursesRes, statsRes] = await Promise.all([
                 fetch('data/cursos_2026.json'),
-                fetch('api/preinscripciones_api.php?stats=1').catch(() => null)
+                fetch('api/preinscripciones?stats=1').catch(() => null)
             ]);
             if (coursesRes && coursesRes.ok) {
                 const json = await coursesRes.json();
@@ -277,12 +277,13 @@
 
             try {
                 const formData = new FormData(form);
-                const isStaticHost = window.location.hostname.includes('netlify.app');
                 let res = null;
                 let result = null;
 
-                if (!isStaticHost) {
-                    res = await fetch('api/preinscripciones_api.php', {
+                // Intentar primero la API serverless (Netlify Functions + Neon).
+                // El fallback a Netlify Forms solo aplica si la API no responde.
+                try {
+                    res = await fetch('api/preinscripciones', {
                         method: 'POST',
                         body: formData
                     });
@@ -291,9 +292,10 @@
                     } else {
                         res = null;
                     }
+                } catch (e) {
+                    res = null;
                 }
 
-                // Fallback a Netlify Forms cuando no hay backend PHP (ej. cfp413.netlify.app)
                 if (!res) {
                     const netlifyRes = await fetch('/', {
                         method: 'POST',
@@ -325,20 +327,18 @@
                     const el = document.getElementById(id);
                     if (el) el.textContent = '';
                 });
-                if (!isStaticHost) {
-                    fetch('api/preinscripciones_api.php?stats=1')
-                        .then(r => r.ok ? r.json() : [])
-                        .then(stats => {
-                            statsMap = {};
-                            if (Array.isArray(stats)) {
-                                stats.forEach(item => { statsMap[item.curso_nombre] = parseInt(item.total, 10) || 0; });
-                            }
-                            renderCourses();
-                        })
-                        .catch(() => {});
-                }
+                fetch('api/preinscripciones?stats=1')
+                    .then(r => r.ok ? r.json() : [])
+                    .then(stats => {
+                        statsMap = {};
+                        if (Array.isArray(stats)) {
+                            stats.forEach(item => { statsMap[item.curso_nombre] = parseInt(item.total, 10) || 0; });
+                        }
+                        renderCourses();
+                    })
+                    .catch(() => {});
             } catch (err) {
-                showFeedback('error', '<strong>Error de conexión:</strong> verificá que Apache y MySQL estén activos en XAMPP.');
+                showFeedback('error', '<strong>Error de conexión:</strong> no se pudo enviar la preinscripción. Intentá nuevamente.');
             } finally {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = prevHtml;

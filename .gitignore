@@ -22,3 +22,11 @@ test_mass_enrollment.php
 test_*.php
 Edumanager/
 elephant-goldfish-model/
+
+# Local Netlify folder
+.netlify
+
+.env
+.env.*
+!.env.example
+deno.lock

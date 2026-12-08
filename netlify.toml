@@ -1,0 +1,26 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# API: /api/<recurso> -> Netlify Function netlify/functions/api/<recurso>.js
+# El orden importa: las rutas mas especificas van primero.
+[[redirects]]
+  from = "/api/files/*"
+  to = "/.netlify/functions/api/files/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/api/auth/*"
+  to = "/.netlify/functions/api/auth/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+
+# Cualquier otra ruta que no exista -> index.html (por si se agregan vistas)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS profesores (
     apellido VARCHAR(100) NOT NULL,
     especialidad VARCHAR(100),
     correo_electronico VARCHAR(150) NOT NULL UNIQUE,
+    telefono VARCHAR(20),
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -34,6 +35,11 @@ CREATE TABLE IF NOT EXISTS cursos (
     descripcion TEXT,
     id_profesor_asignado INT,
     capacidad INT DEFAULT 30,
+    nro_curso VARCHAR(50),
+    anio INT,
+    aula VARCHAR(50),
+    dias_horarios VARCHAR(150),
+    planificacion_pdf_url VARCHAR(255),
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (id_profesor_asignado) REFERENCES profesores(id_profesor) ON DELETE SET NULL
 );

@@ -101,6 +101,14 @@ interface AsistenciaResumen {
     justificados: number;
 }
 
+interface Usuario {
+    id_usuario: number;
+    usuario: string;
+    nombre: string;
+    rol: 'admin' | 'profesor';
+    fecha_creacion: string;
+}
+
 interface Preinscripcion {
     id_preinscripcion: number;
     nombre: string;
@@ -152,6 +160,7 @@ const navItems: NavItem[] = [
     { id: 'enrollments', label: 'Inscripciones', icon: 'bi-card-checklist' },
     { id: 'payments', label: 'Pagos', icon: 'bi-credit-card-fill' },
     { id: 'attendance', label: 'Asistencia', icon: 'bi-clipboard2-check-fill' },
+    { id: 'users', label: 'Usuarios', icon: 'bi-person-workspace' },
     { id: 'help', label: 'Ayuda y Documentación', icon: 'bi-question-circle-fill', isFooter: true },
     { id: 'settings', label: 'Configuración', icon: 'bi-gear-fill', isFooter: true },
 ];
@@ -165,11 +174,13 @@ const viewDisplayNames: { [key: string]: string } = {
     enrollments: 'Inscripciones',
     payments: 'Pagos',
     attendance: 'Asistencia',
+    users: 'Usuarios',
     help: 'Ayuda y Documentación',
     settings: 'Configuración',
 };
 
 let asistencias: Asistencia[] = [];
+let users: Usuario[] = [];
 
 let currentView: string = 'dashboard';
 let attendanceSubView: 'tomar' | 'historial' = 'tomar';
@@ -223,6 +234,7 @@ async function renderContent() {
         case 'enrollments': await renderInscripcionesView(); break;
         case 'payments': await renderPagosView(); break;
         case 'attendance': await renderAsistenciaView(); break;
+        case 'users': await renderUsersView(); break;
         default:
             const name = viewDisplayNames[currentView] || currentView;
             appContent.innerHTML = `
@@ -258,18 +270,123 @@ function hideModal() {
 }
 
 // ======================================================
+// AUTENTICACIÓN (login con cookie de sesión)
+// ======================================================
+interface SessionUser {
+    usuario: string;
+    nombre?: string;
+    rol: 'admin' | 'profesor';
+}
+
+let currentUser: SessionUser | null = null;
+let authenticated = false;
+
+async function checkAuth(): Promise<boolean> {
+    try {
+        const res = await fetch('api/auth/me');
+        if (res.ok) {
+            currentUser = await res.json();
+            return true;
+        }
+    } catch (e) { /* sin conexión */ }
+    currentUser = null;
+    return false;
+}
+
+function renderLoginView(errorMsg?: string) {
+    if (appNav) appNav.style.display = 'none';
+    if (!appContent) return;
+    appContent.innerHTML = `
+        <div class="login-wrapper">
+            <div class="login-card">
+                <img src="/assets/logo-cfp413.jpg" alt="Logo CFP 413" class="login-logo">
+                <h2>EduManager · CFP N° 413</h2>
+                <p class="login-sub">Iniciá sesión para acceder al panel</p>
+                ${errorMsg ? `<div class="login-error">${errorMsg}</div>` : ''}
+                <form id="login-form" class="login-form">
+                    <div class="form-group">
+                        <label for="login-usuario">Usuario</label>
+                        <input type="text" id="login-usuario" autocomplete="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="login-password">Contraseña</label>
+                        <input type="password" id="login-password" autocomplete="current-password" required>
+                    </div>
+                    <button type="submit" class="button button-primary login-submit">Ingresar</button>
+                </form>
+                <p class="login-footer"><a href="expo.html" target="_blank">Ver landing pública Expo →</a></p>
+            </div>
+        </div>`;
+    const form = document.getElementById('login-form') as HTMLFormElement;
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('button[type="submit"]') as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = 'Verificando...';
+        try {
+            const res = await fetch('api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    usuario: (document.getElementById('login-usuario') as HTMLInputElement).value,
+                    password: (document.getElementById('login-password') as HTMLInputElement).value,
+                }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                currentUser = data;
+                authenticated = true;
+                enterApp();
+            } else {
+                renderLoginView(data.error || 'No se pudo iniciar sesión.');
+            }
+        } catch (err) {
+            renderLoginView('Error de conexión con el servidor.');
+        }
+    });
+}
+
+function enterApp() {
+    authenticated = true;
+    if (appNav) appNav.style.display = '';
+    const userBtn = document.getElementById('user-menu-button');
+    if (userBtn && currentUser) userBtn.title = `Sesión: ${currentUser.nombre || currentUser.usuario} (${currentUser.rol})`;
+    renderNav();
+    renderContent();
+}
+
+async function logout() {
+    try { await fetch('api/auth/logout', { method: 'POST' }); } catch (e) { /* noop */ }
+    currentUser = null;
+    authenticated = false;
+    location.reload();
+}
+
+// Intercepta respuestas 401 de la API para volver al login si la sesión expiró.
+const _origFetch = window.fetch.bind(window);
+window.fetch = async (...args: Parameters<typeof fetch>) => {
+    const res = await _origFetch(...args);
+    const url = typeof args[0] === 'string' ? args[0] : (args[0] as Request)?.url || '';
+    if (res.status === 401 && url.includes('api/') && !url.includes('api/auth/')) {
+        authenticated = false;
+        renderLoginView('Tu sesión expiró. Iniciá sesión nuevamente.');
+    }
+    return res;
+};
+
+// ======================================================
 // DASHBOARD
 // ======================================================
 async function renderDashboardView() {
     appContent.innerHTML = '<p>Cargando datos...</p>';
     try {
         const [sRes, tRes, cRes, iRes, pRes, preRes] = await Promise.all([
-            fetch('api/alumnos_api.php'),
-            fetch('api/profesores_api.php'),
-            fetch('api/cursos_api.php'),
-            fetch('api/inscripciones_api.php'),
-            fetch('api/pagos_api.php'),
-            fetch('api/preinscripciones_api.php'),
+            fetch('api/alumnos'),
+            fetch('api/profesores'),
+            fetch('api/cursos'),
+            fetch('api/inscripciones'),
+            fetch('api/pagos'),
+            fetch('api/preinscripciones'),
         ]);
         students = sRes.ok ? await sRes.json() : [];
         teachers = tRes.ok ? await tRes.json() : [];
@@ -277,7 +394,7 @@ async function renderDashboardView() {
         inscripciones = iRes.ok ? await iRes.json() : [];
         pagos = pRes.ok ? await pRes.json() : [];
         preinscripciones = preRes.ok ? await preRes.json() : [];
-        const aRes = await fetch('api/asistencias_api.php');
+        const aRes = await fetch('api/asistencias');
         asistencias = aRes.ok ? await aRes.json() : [];
     } catch (e) {
         students = []; teachers = []; courses = []; inscripciones = []; pagos = []; asistencias = []; preinscripciones = [];
@@ -297,42 +414,42 @@ async function renderDashboardView() {
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('students')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #667eea, #764ba2);"><i class="bi bi-people-fill"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #555D4E, #6B7363);"><i class="bi bi-people-fill"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">${students.length}</span>
                     <span class="stat-label">Alumnos</span>
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('teachers')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #f093fb, #f5576c);"><i class="bi bi-person-badge-fill"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #6B7363, #C3D1B0);"><i class="bi bi-person-badge-fill"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">${teachers.length}</span>
                     <span class="stat-label">Profesores</span>
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('courses')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #4facfe, #00f2fe);"><i class="bi bi-book-fill"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #2A3024, #6B7363);"><i class="bi bi-book-fill"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">${courses.length}</span>
                     <span class="stat-label">Cursos</span>
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('enrollments')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #43e97b, #38f9d7);"><i class="bi bi-card-checklist"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #A5C914, #6B7363);"><i class="bi bi-card-checklist"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">${inscripciones.length}</span>
                     <span class="stat-label">Inscripciones</span>
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('payments')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #fa709a, #fee140);"><i class="bi bi-credit-card-fill"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #FFE55E, #A5C914); color:#2A3024;"><i class="bi bi-credit-card-fill"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">$${pagos.filter(p=>p.estado==='pagado').reduce((s,p)=>s+Number(p.monto),0).toLocaleString('es-AR')}</span>
                     <span class="stat-label">Total Cobrado</span>
                 </div>
             </div>
             <div class="stat-card" onclick="window.navigateTo('attendance')" style="cursor:pointer">
-                <div class="stat-icon" style="background: linear-gradient(135deg, #667eea, #764ba2);"><i class="bi bi-clipboard2-check-fill"></i></div>
+                <div class="stat-icon" style="background: linear-gradient(135deg, #555D4E, #A5C914);"><i class="bi bi-clipboard2-check-fill"></i></div>
                 <div class="stat-info">
                     <span class="stat-value">${(() => {
                         const today = new Date().toISOString().split('T')[0];
@@ -381,7 +498,7 @@ async function renderDashboardView() {
 // PREINSCRIPCIONES EXPO
 // ======================================================
 async function fetchPreinscripciones() {
-    const res = await fetch('api/preinscripciones_api.php');
+    const res = await fetch('api/preinscripciones');
     if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
     preinscripciones = await res.json();
 }
@@ -512,7 +629,7 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
             action: async () => {
                 const estado = (document.getElementById('pre-modal-estado') as HTMLSelectElement).value;
                 const observaciones = (document.getElementById('pre-modal-obs') as HTMLTextAreaElement).value;
-                const res = await fetch('api/preinscripciones_api.php', {
+                const res = await fetch('api/preinscripciones', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ id_preinscripcion: id, estado, observaciones })
@@ -526,7 +643,7 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
 
 (window as any).convertirPreAlumno = async (id: number) => {
     if (!confirm('¿Pasar este preinscripto al padrón oficial de Alumnos?')) return;
-    const res = await fetch('api/preinscripciones_api.php', {
+    const res = await fetch('api/preinscripciones', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id_preinscripcion: id, action: 'convertir_alumno' })
@@ -538,7 +655,7 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
 
 (window as any).deletePreinscripcion = async (id: number) => {
     if (!confirm('¿Eliminar esta preinscripción?')) return;
-    const res = await fetch('api/preinscripciones_api.php', {
+    const res = await fetch('api/preinscripciones', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id_preinscripcion: id })
@@ -552,7 +669,7 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
 // ======================================================
 async function fetchStudents() {
     try {
-        const response = await fetch('api/alumnos_api.php');
+        const response = await fetch('api/alumnos');
         if (!response.ok) throw new Error(`Error del servidor: ${response.status}`);
         students = await response.json();
     } catch (error) {
@@ -595,16 +712,16 @@ async function renderStudentsView() {
     importGroup.style.display = 'flex';
     importGroup.style.alignItems = 'center';
     importGroup.style.gap = '8px';
-    importGroup.style.background = '#f8fafc';
+    importGroup.style.background = '#F5F0E1';
     importGroup.style.padding = '4px 10px';
-    importGroup.style.borderRadius = '12px';
-    importGroup.style.border = '1px solid #e2e8f0';
+    importGroup.style.borderRadius = '3rem';
+    importGroup.style.border = '1px solid rgba(42, 48, 36, 0.1)';
 
     const courseSelectLabel = document.createElement('span');
     courseSelectLabel.innerText = 'Inscribir en:';
     courseSelectLabel.style.fontSize = '0.75rem';
     courseSelectLabel.style.fontWeight = '600';
-    courseSelectLabel.style.color = '#64748b';
+    courseSelectLabel.style.color = '#6B6659';
     courseSelectLabel.style.textTransform = 'uppercase';
 
     const courseSelect = document.createElement('select');
@@ -612,8 +729,11 @@ async function renderStudentsView() {
     courseSelect.className = 'form-control';
     courseSelect.style.fontSize = '0.85rem';
     courseSelect.style.padding = '4px 8px';
-    courseSelect.style.border = '1px solid #cbd5e1';
-    courseSelect.style.borderRadius = '8px';
+    courseSelect.style.border = '1px solid rgba(42, 48, 36, 0.14)';
+    courseSelect.style.borderRadius = '0.9rem';
+    courseSelect.style.background = '#FFFFFF';
+    courseSelect.style.color = '#2A3024';
+    courseSelect.style.fontFamily = 'Inter, sans-serif';
     courseSelect.style.minWidth = '180px';
     courseSelect.innerHTML = `<option value="">-- No inscribir --</option>` + 
         courses.map(c => `<option value="${c.id_curso}">${c.nombre} (${c.anio || '-'})</option>`).join('');
@@ -719,7 +839,7 @@ async function handleSaveStudent(id?: number) {
     if (id) body.id_alumno = id;
 
     try {
-        const res = await fetch('api/alumnos_api.php', {
+        const res = await fetch('api/alumnos', {
             method: id ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -729,10 +849,23 @@ async function handleSaveStudent(id?: number) {
         alert(result.message || (id ? 'Alumno actualizado.' : 'Alumno añadido.'));
         hideModal();
         await fetchStudents();
-        renderStudentTable(students);
+        refreshStudentTableFromSearch();
     } catch (e) {
         alert(`Error: ${e instanceof Error ? e.message : String(e)}`);
     }
+}
+
+function refreshStudentTableFromSearch() {
+    const searchInput = document.getElementById('student-search-input') as HTMLInputElement | null;
+    const q = (searchInput?.value || '').toLowerCase().trim();
+    if (!q) {
+        renderStudentTable(students);
+        return;
+    }
+    renderStudentTable(students.filter(s =>
+        s.nombre.toLowerCase().includes(q) || s.apellido.toLowerCase().includes(q) ||
+        s.dni.toLowerCase().includes(q) || s.correo_electronico.toLowerCase().includes(q)
+    ));
 }
 
 function showAddStudentModal(student?: Student) {
@@ -782,7 +915,7 @@ function showAddStudentModal(student?: Student) {
 // PROFESORES (Teachers)
 // ======================================================
 async function fetchTeachers() {
-    const res = await fetch('api/profesores_api.php');
+    const res = await fetch('api/profesores');
     if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
     teachers = await res.json();
 }
@@ -875,7 +1008,7 @@ async function handleSaveTeacher(id?: number) {
     if (id) body.id_profesor = id;
 
     try {
-        const res = await fetch('api/profesores_api.php', {
+        const res = await fetch('api/profesores', {
             method: id ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -885,10 +1018,23 @@ async function handleSaveTeacher(id?: number) {
         alert(result.message || (id ? 'Profesor actualizado.' : 'Profesor añadido.'));
         hideModal();
         await fetchTeachers();
-        renderTeacherTable(teachers);
+        refreshTeacherTableFromSearch();
     } catch (e) {
         alert(`Error: ${e instanceof Error ? e.message : String(e)}`);
     }
+}
+
+function refreshTeacherTableFromSearch() {
+    const searchInput = document.getElementById('teacher-search-input') as HTMLInputElement | null;
+    const q = (searchInput?.value || '').toLowerCase().trim();
+    if (!q) {
+        renderTeacherTable(teachers);
+        return;
+    }
+    renderTeacherTable(teachers.filter(t =>
+        t.nombre.toLowerCase().includes(q) || t.apellido.toLowerCase().includes(q) ||
+        (t.especialidad || '').toLowerCase().includes(q)
+    ));
 }
 
 function showAddTeacherModal(teacher?: Teacher) {
@@ -919,8 +1065,8 @@ async function viewTeacherProfile(id: number) {
         <div class="profile-container">
             <div class="profile-header">
                 <div class="profile-avatar"><i class="bi bi-person-workspace"></i></div>
-                <div class="profile-main-info">
-                    <h2>${teacher.apellido}, ${teacher.nombre}</h2>
+                <div class="profile-info">
+                    <h3>${teacher.apellido}, ${teacher.nombre}</h3>
                     <p class="text-muted">${teacher.especialidad || 'Sin especialidad'}</p>
                 </div>
             </div>
@@ -964,20 +1110,29 @@ async function viewTeacherProfile(id: number) {
             </div>`;
     } else {
         // Courses tab
-        fetch(`api/cursos_api.php`).then(res => res.json()).then((allCourses: Course[]) => {
-            const myCourses = allCourses.filter(c => c.id_profesor_asignado === id);
-            if (myCourses.length === 0) {
-                container.innerHTML = '<p class="text-muted">No tiene cursos asignados.</p>';
-                return;
-            }
-            container.innerHTML = `
-                <table class="data-table">
-                    <thead><tr><th>Nro</th><th>Año</th><th>Curso</th></tr></thead>
-                    <tbody>
-                        ${myCourses.map(c => `<tr><td>${c.nro_curso || '-'}</td><td>${c.anio || '-'}</td><td>${c.nombre}</td></tr>`).join('')}
-                    </tbody>
-                </table>`;
-        });
+        container.innerHTML = '<p class="text-muted">Cargando cursos...</p>';
+        fetch('api/cursos')
+            .then(async (res) => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then((allCourses: Course[]) => {
+                const myCourses = allCourses.filter(c => Number(c.id_profesor_asignado) === Number(id));
+                if (myCourses.length === 0) {
+                    container.innerHTML = '<p class="text-muted">No tiene cursos asignados.</p>';
+                    return;
+                }
+                container.innerHTML = `
+                    <table class="data-table small-table">
+                        <thead><tr><th>Nro</th><th>Año</th><th>Curso</th></tr></thead>
+                        <tbody>
+                            ${myCourses.map(c => `<tr><td>${c.nro_curso || '-'}</td><td>${c.anio || '-'}</td><td>${c.nombre}</td></tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            })
+            .catch(() => {
+                container.innerHTML = '<div class="error-message">No se pudieron cargar los cursos del profesor.</div>';
+            });
     }
 };
 
@@ -985,7 +1140,7 @@ async function viewTeacherProfile(id: number) {
 // CURSOS (Courses)
 // ======================================================
 async function fetchCourses() {
-    const res = await fetch('api/cursos_api.php');
+    const res = await fetch('api/cursos');
     if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
     courses = await res.json();
 }
@@ -1093,7 +1248,7 @@ async function handleSaveCourse(id?: number, existingPdfUrl?: string) {
         const formData = new FormData();
         formData.append('file', pdfFile);
         try {
-            const upRes = await fetch('api/upload_api.php', { method: 'POST', body: formData });
+            const upRes = await fetch('api/upload', { method: 'POST', body: formData });
             const upData = await upRes.json();
             if (upRes.ok) planificacion_pdf_url = upData.url;
             else { alert('Error subiendo PDF: ' + upData.error); return; }
@@ -1108,7 +1263,7 @@ async function handleSaveCourse(id?: number, existingPdfUrl?: string) {
     };
 
     try {
-        const res = await fetch('api/cursos_api.php', {
+        const res = await fetch('api/cursos', {
             method: id ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -1178,7 +1333,7 @@ async function viewCourseDetail(id: number) {
     } else if (tab === 'students') {
         container.innerHTML = '<p class="text-muted">Cargando alumnos...</p>';
         try {
-            const res = await fetch(`api/inscripciones_api.php?id_curso=${id}`);
+            const res = await fetch(`api/inscripciones?id_curso=${id}`);
             const insc: Inscripcion[] = await res.json();
             if (insc.length === 0) {
                 container.innerHTML = '<p class="text-muted">No hay alumnos inscriptos.</p>';
@@ -1195,7 +1350,7 @@ async function viewCourseDetail(id: number) {
     } else if (tab === 'attendance') {
         container.innerHTML = '<p class="text-muted">Cargando historial...</p>';
         try {
-            const res = await fetch(`api/asistencias_api.php?id_curso=${id}`);
+            const res = await fetch(`api/asistencias?id_curso=${id}`);
             const history: any[] = await res.json();
             if (history.length === 0) {
                 container.innerHTML = '<p class="text-muted">No hay registros de asistencia.</p>';
@@ -1253,7 +1408,7 @@ async function showAddCourseModal(course?: Course) {
 const ESTADOS_INSCRIPCION = ['activa', 'completada', 'cancelada'];
 
 async function fetchInscripciones() {
-    const res = await fetch('api/inscripciones_api.php');
+    const res = await fetch('api/inscripciones');
     if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
     inscripciones = await res.json();
 }
@@ -1380,7 +1535,7 @@ async function handleSaveInscripcion(id?: number) {
     else { body.id_alumno = id_alumno; body.id_curso = id_curso; }
 
     try {
-        const res = await fetch('api/inscripciones_api.php', {
+        const res = await fetch('api/inscripciones', {
             method: id ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -1398,7 +1553,7 @@ async function handleSaveInscripcion(id?: number) {
 // PAGOS
 // ======================================================
 async function fetchPagos() {
-    const res = await fetch('api/pagos_api.php');
+    const res = await fetch('api/pagos');
     if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
     pagos = await res.json();
 }
@@ -1433,19 +1588,19 @@ async function renderPagosView() {
     summaryHtml.style.marginBottom = '20px';
     summaryHtml.innerHTML = `
         <div class="stat-card">
-            <div class="stat-icon" style="background:linear-gradient(135deg,#43e97b,#38f9d7);"><i class="bi bi-check-circle-fill"></i></div>
+            <div class="stat-icon" style="background:linear-gradient(135deg,#A5C914,#6B7363);"><i class="bi bi-check-circle-fill"></i></div>
             <div class="stat-info"><span class="stat-value">$${totalCobrado.toLocaleString('es-AR')}</span><span class="stat-label">Cobrado</span></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon" style="background:linear-gradient(135deg,#f6d365,#fda085);"><i class="bi bi-clock-fill"></i></div>
+            <div class="stat-icon" style="background:linear-gradient(135deg,#FFE55E,#A5C914); color:#2A3024;"><i class="bi bi-clock-fill"></i></div>
             <div class="stat-info"><span class="stat-value">$${totalPendiente.toLocaleString('es-AR')}</span><span class="stat-label">Pendiente</span></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon" style="background:linear-gradient(135deg,#f54ea2,#ff7676);"><i class="bi bi-exclamation-circle-fill"></i></div>
+            <div class="stat-icon" style="background:linear-gradient(135deg,#E57373,#7A1F1F);"><i class="bi bi-exclamation-circle-fill"></i></div>
             <div class="stat-info"><span class="stat-value">$${totalVencido.toLocaleString('es-AR')}</span><span class="stat-label">Vencido</span></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon" style="background:linear-gradient(135deg,#667eea,#764ba2);"><i class="bi bi-receipt"></i></div>
+            <div class="stat-icon" style="background:linear-gradient(135deg,#555D4E,#6B7363);"><i class="bi bi-receipt"></i></div>
             <div class="stat-info"><span class="stat-value">${pagos.length}</span><span class="stat-label">Total Registros</span></div>
         </div>`;
     appContent.appendChild(summaryHtml);
@@ -1543,7 +1698,7 @@ async function handleSavePago(id?: number) {
     if (id) body.id_pago = id;
 
     try {
-        const res = await fetch('api/pagos_api.php', {
+        const res = await fetch('api/pagos', {
             method: id ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -1630,7 +1785,7 @@ let attendanceList: AsistenciaAlumno[] = [];
     if (listContainer) listContainer.innerHTML = '<p>Cargando alumnos...</p>';
 
     try {
-        const res = await fetch(`api/asistencias_api.php?id_curso=${cursoId}&fecha=${fecha}`);
+        const res = await fetch(`api/asistencias?id_curso=${cursoId}&fecha=${fecha}`);
         attendanceList = await res.json();
         renderAttendanceGrid();
     } catch (e) {
@@ -1693,7 +1848,7 @@ function renderAttendanceGrid() {
     };
 
     try {
-        const res = await fetch('api/asistencias_api.php', {
+        const res = await fetch('api/asistencias', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -1737,7 +1892,7 @@ async function renderHistorialAsistencia() {
     if (container) container.innerHTML = '<p>Cargando historial...</p>';
 
     try {
-        const res = await fetch(`api/asistencias_api.php?id_curso=${cursoId}`);
+        const res = await fetch(`api/asistencias?id_curso=${cursoId}`);
         const history: AsistenciaResumen[] = await res.json();
         
         if (history.length === 0) {
@@ -1771,7 +1926,7 @@ async function renderHistorialAsistencia() {
                                     <td style="color: var(--warning); font-weight: bold;">${h.justificados}</td>
                                     <td>
                                         <div style="display: flex; align-items: center; gap: 8px;">
-                                            <div style="flex: 1; height: 8px; background: #eee; border-radius: 4px; overflow: hidden;">
+                                            <div style="flex: 1; height: 8px; background: #F5F0E1; border-radius: 3rem; overflow: hidden;">
                                                 <div style="width: ${percent}%; height: 100%; background: ${percent > 70 ? 'var(--success)' : percent > 40 ? 'var(--warning)' : 'var(--danger)'}"></div>
                                             </div>
                                             <span>${percent}%</span>
@@ -1818,17 +1973,43 @@ async function renderHistorialAsistencia() {
 (window as any).deleteStudent = async (id: number) => {
     if (!confirm('¿Eliminar este alumno? Esta acción no se puede deshacer.')) return;
     try {
-        const res = await fetch('api/alumnos_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_alumno: id }) });
-        if (res.ok) { await fetchStudents(); renderStudentTable(students); }
-        else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
+        const res = await fetch('api/alumnos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_alumno: id }) });
+        if (res.ok) {
+            await fetchStudents();
+            refreshStudentTableFromSearch();
+        } else {
+            const r = await res.json();
+            alert(r.error || 'Error al eliminar.');
+        }
     } catch (e) { alert('Error de conexión.'); }
 };
 
-(window as any).editTeacher = (id: number) => { const t = teachers.find(x => x.id_profesor === id); if(t) showAddTeacherModal(t); };
-(window as any).deleteTeacher = (id: number) => { if(confirm('¿Eliminar profesor?')) { fetch('api/profesores_api.php', { method:'DELETE', body:JSON.stringify({id_profesor:id}) }).then(() => { fetchTeachers(); renderTeacherTable(teachers); }); } };
+(window as any).editTeacher = (id: number) => {
+    const t = teachers.find(x => x.id_profesor === id);
+    if (t) showAddTeacherModal(t);
+};
+(window as any).deleteTeacher = async (id: number) => {
+    if (!confirm('¿Eliminar profesor? Esta acción no se puede deshacer.')) return;
+    try {
+        const res = await fetch('api/profesores', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id_profesor: id }),
+        });
+        if (res.ok) {
+            await fetchTeachers();
+            refreshTeacherTableFromSearch();
+        } else {
+            const r = await res.json();
+            alert(r.error || 'Error al eliminar.');
+        }
+    } catch (e) {
+        alert('Error de conexión.');
+    }
+};
 
 (window as any).editCourse = (id: number) => { const c = courses.find(x => x.id_curso === id); if(c) showAddCourseModal(c); };
-(window as any).deleteCourse = (id: number) => { if(confirm('¿Eliminar curso?')) { fetch('api/cursos_api.php', { method:'DELETE', body:JSON.stringify({id_curso:id}) }).then(() => { fetchCourses(); renderCoursesView(); }); } };
+(window as any).deleteCourse = (id: number) => { if(confirm('¿Eliminar curso?')) { fetch('api/cursos', { method:'DELETE', body:JSON.stringify({id_curso:id}) }).then(() => { fetchCourses(); renderCoursesView(); }); } };
 (window as any).viewCourseDetail = viewCourseDetail;
 
 (window as any).viewTeacherProfile = viewTeacherProfile;
@@ -1933,7 +2114,7 @@ async function renderHistorialAsistencia() {
             <div class="profile-stats">
                 <div class="pstat-card"><span class="pstat-value text-success">$${totalPagado.toLocaleString()}</span><span class="pstat-label">Total Pagado</span></div>
                 <div class="pstat-card"><span class="pstat-value text-warning">$${totalPendiente.toLocaleString()}</span><span class="pstat-label">Pendiente</span></div>
-                <div class="pstat-card"><span class="pstat-value">${myPagos.length}</span><span class="pstat-label">Transidacciones</span></div>
+                <div class="pstat-card"><span class="pstat-value">${myPagos.length}</span><span class="pstat-label">Transacciones</span></div>
             </div>
             <table class="data-table small-table">
                 <thead><tr><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Estado</th></tr></thead>
@@ -1959,7 +2140,7 @@ async function renderHistorialAsistencia() {
 (window as any).deleteInscripcion = async (id: number) => {
     if (!confirm('¿Eliminar esta inscripción?')) return;
     try {
-        const res = await fetch('api/inscripciones_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_inscripcion: id }) });
+        const res = await fetch('api/inscripciones', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_inscripcion: id }) });
         if (res.ok) { await fetchInscripciones(); renderInscripcionTable(inscripciones); }
         else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
     } catch (e) { alert('Error de conexión.'); }
@@ -1972,8 +2153,158 @@ async function renderHistorialAsistencia() {
 (window as any).deletePago = async (id: number) => {
     if (!confirm('¿Eliminar este pago?')) return;
     try {
-        const res = await fetch('api/pagos_api.php', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_pago: id }) });
+        const res = await fetch('api/pagos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_pago: id }) });
         if (res.ok) { await renderPagosView(); }
+        else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
+    } catch (e) { alert('Error de conexión.'); }
+};
+
+// ======================================================
+// USUARIOS (Gestión de acceso al panel)
+// ======================================================
+async function fetchUsers() {
+    try {
+        const res = await fetch('api/usuarios');
+        if (!res.ok) throw new Error(`Error del servidor: ${res.status}`);
+        users = await res.json();
+    } catch (error) {
+        console.error('Error al cargar usuarios:', error);
+    }
+}
+
+async function renderUsersView() {
+    appContent.innerHTML = '<p>Cargando usuarios...</p>';
+    await fetchUsers();
+    appContent.innerHTML = `
+        <div class="content-header">
+            <h2>Usuarios del Panel</h2>
+            <button class="button button-primary" onclick="window.showAddUserModal()"><i class="bi bi-plus-lg"></i> Nuevo Usuario</button>
+        </div>
+        <table class="data-table">
+            <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Fecha Creación</th><th>Acciones</th></tr></thead>
+            <tbody>
+                ${users.map(u => `
+                    <tr>
+                        <td><strong>${u.usuario}</strong></td>
+                        <td>${u.nombre}</td>
+                        <td><span class="badge ${u.rol === 'admin' ? 'badge-success' : 'badge-info'}">${u.rol}</span></td>
+                        <td>${new Date(u.fecha_creacion).toLocaleDateString('es-AR')}</td>
+                        <td class="actions-cell">
+                            <a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.editUser(${u.id_usuario})"><i class="bi bi-pencil"></i> Editar</a>
+                            <a href="#" class="action-link action-link-danger" onclick="event.preventDefault(); window.deleteUser(${u.id_usuario})"><i class="bi bi-trash"></i></a>
+                        </td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    `;
+}
+
+(window as any).showAddUserModal = () => {
+    const body = `
+        <div class="form-group">
+            <label for="user-usuario">Usuario (login)</label>
+            <input type="text" id="user-usuario" required>
+        </div>
+        <div class="form-group">
+            <label for="user-nombre">Nombre completo</label>
+            <input type="text" id="user-nombre" required>
+        </div>
+        <div class="form-group">
+            <label for="user-rol">Rol</label>
+            <select id="user-rol">
+                <option value="profesor">Profesor</option>
+                <option value="admin">Admin</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="user-password">Contraseña</label>
+            <input type="password" id="user-password" required>
+        </div>
+    `;
+    showModal('Nuevo Usuario', body, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: 'Guardar', class: 'button-primary', action: async () => handleSaveUser() }
+    ]);
+};
+
+(window as any).editUser = (id: number) => {
+    const u = users.find(x => x.id_usuario === id);
+    if (!u) return;
+    const body = `
+        <div class="form-group">
+            <label for="edit-user-usuario">Usuario (login)</label>
+            <input type="text" id="edit-user-usuario" value="${u.usuario}" required>
+        </div>
+        <div class="form-group">
+            <label for="edit-user-nombre">Nombre completo</label>
+            <input type="text" id="edit-user-nombre" value="${u.nombre}" required>
+        </div>
+        <div class="form-group">
+            <label for="edit-user-rol">Rol</label>
+            <select id="edit-user-rol">
+                <option value="profesor" ${u.rol === 'profesor' ? 'selected' : ''}>Profesor</option>
+                <option value="admin" ${u.rol === 'admin' ? 'selected' : ''}>Admin</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="edit-user-password">Contraseña (dejar vacío para no cambiar)</label>
+            <input type="password" id="edit-user-password">
+        </div>
+    `;
+    showModal('Editar Usuario', body, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        { text: 'Guardar', class: 'button-primary', action: async () => handleSaveUser(id) }
+    ]);
+};
+
+async function handleSaveUser(id?: number) {
+    const prefix = id ? 'edit-user-' : 'user-';
+    const usuario = (document.getElementById(`${prefix}usuario`) as HTMLInputElement).value.trim();
+    const nombre = (document.getElementById(`${prefix}nombre`) as HTMLInputElement).value.trim();
+    const rol = (document.getElementById(`${prefix}rol`) as HTMLSelectElement).value;
+    const password = (document.getElementById(`${prefix}password`) as HTMLInputElement).value;
+
+    if (!usuario || !nombre || !rol) {
+        alert('Completá usuario, nombre y rol.');
+        return;
+    }
+    if (!id && !password) {
+        alert('La contraseña es obligatoria para usuarios nuevos.');
+        return;
+    }
+
+    const payload: any = { usuario, nombre, rol };
+    if (password) payload.password = password;
+    if (id) payload.id_usuario = id;
+
+    try {
+        const res = await fetch('api/usuarios', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const r = await res.json();
+        if (res.ok) {
+            hideModal();
+            await renderUsersView();
+        } else {
+            alert(r.error || 'Error al guardar usuario.');
+        }
+    } catch (e) {
+        alert('Error de conexión.');
+    }
+}
+
+(window as any).deleteUser = async (id: number) => {
+    if (!confirm('¿Eliminar este usuario?')) return;
+    try {
+        const res = await fetch('api/usuarios', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id_usuario: id })
+        });
+        if (res.ok) await renderUsersView();
         else { const r = await res.json(); alert(r.error || 'Error al eliminar.'); }
     } catch (e) { alert('Error de conexión.'); }
 };
@@ -1981,7 +2312,7 @@ async function renderHistorialAsistencia() {
 // ======================================================
 // APP INIT
 // ======================================================
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     if (modalCloseButton) modalCloseButton.onclick = hideModal;
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && modalOverlay && !modalOverlay.classList.contains('hidden')) hideModal();
@@ -1989,8 +2320,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (modalOverlay) {
         modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) hideModal(); });
     }
-    renderNav();
-    renderContent();
+    const logoutBtn = document.getElementById('logout-button');
+    if (logoutBtn) logoutBtn.onclick = logout;
+
+    const authed = await checkAuth();
+    if (authed) {
+        enterApp();
+    } else {
+        renderLoginView();
+    }
 });
 
 (window as any).handleImportExcel = async (event: any) => {
@@ -2044,7 +2382,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const id_curso = (document.getElementById('import-course-select') as HTMLSelectElement)?.value;
             const payload = id_curso ? { id_curso: parseInt(id_curso), students: mapped } : mapped;
 
-            const res = await fetch('api/alumnos_api.php', {
+            const res = await fetch('api/alumnos', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
