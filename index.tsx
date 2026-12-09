@@ -130,6 +130,7 @@ interface Preinscripcion {
     dni_frente_url?: string;
     dni_dorso_url?: string;
     analitico_url?: string;
+    token_subida_docs?: string;
     observaciones?: string;
     estado: 'pendiente' | 'revisada' | 'confirmada' | 'en_lista_espera' | 'descartada';
     id_alumno_convertido?: number;
@@ -619,7 +620,10 @@ async function renderPreinscripcionesView() {
     appContent.innerHTML = `
         <div class="content-header">
             <h2>Preinscripciones Expo (Ciclo 2027)</h2>
-            <a href="expo.html" target="_blank" class="button button-primary" style="text-decoration:none;"><i class="bi bi-box-arrow-up-right"></i> Abrir Landing Expo</a>
+            <div style="display:flex; gap:8px;">
+                <a href="expo.html" target="_blank" class="button button-primary" style="text-decoration:none;"><i class="bi bi-box-arrow-up-right"></i> Abrir Landing Expo</a>
+                <button class="button button-secondary" onclick="window.exportarPorCurso()"><i class="bi bi-file-earmark-excel"></i> Exportar por Curso</button>
+            </div>
         </div>
         <div class="search-input-container" style="display:flex; gap:10px; align-items:center;">
             <i class="bi bi-search"></i>
@@ -668,10 +672,11 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
     };
     container.innerHTML = `
         <table class="data-table">
-            <thead><tr><th>Comprobante</th><th>Postulante</th><th>DNI / Teléfono</th><th>Curso</th><th>Docs</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <thead><tr><th>Comprobante</th><th>Postulante</th><th>DNI / Teléfono</th><th>Curso</th><th>Docs</th><th>Estado</th><th>Link Subida</th><th>Acciones</th></tr></thead>
             <tbody>
                 ${data.map(p => {
                     const docsCount = [p.dni_frente_url, p.dni_dorso_url, p.analitico_url].filter(Boolean).length;
+                    const uploadLink = p.token_subida_docs ? `${window.location.origin}/subir-docs.html?token=${p.token_subida_docs}` : '';
                     return `
                         <tr>
                             <td><span class="badge badge-secondary">PRE-${p.id_preinscripcion}</span></td>
@@ -680,6 +685,11 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
                             <td><strong>${p.curso_nombre}</strong><br><small class="text-muted">${p.dias_horarios || '-'}</small></td>
                             <td>${docsCount > 0 ? `<span class="badge badge-success">${docsCount}/3 adjuntos</span>` : '<span class="text-muted">Sin adjuntos</span>'}</td>
                             <td><span class="badge ${badgeMap[p.estado] || 'badge-info'}">${p.estado}</span></td>
+                            <td>
+                                ${uploadLink
+                                    ? `<button class="button button-secondary" style="font-size:0.75rem; padding:4px 8px;" onclick="window.copyUploadLink('${uploadLink}')"><i class="bi bi-link-45deg"></i> Copiar</button>`
+                                    : '<span class="text-muted" style="font-size:0.8rem;">-</span>'}
+                            </td>
                             <td class="actions-cell">
                                 <a href="#" class="action-link action-link-info" onclick="event.preventDefault(); window.viewPreinscripcion(${p.id_preinscripcion})"><i class="bi bi-eye"></i> Ver</a>
                                 ${!p.id_alumno_convertido ? `<a href="#" class="action-link action-link-edit" onclick="event.preventDefault(); window.convertirPreAlumno(${p.id_preinscripcion})"><i class="bi bi-person-check"></i> Pasar a Alumnos</a>` : '<span class="text-muted" style="font-size:0.8rem;">En padrón</span>'}
@@ -755,6 +765,38 @@ function renderPreinscripcionTable(data: Preinscripcion[]) {
     const r = await res.json();
     alert(r.message || r.error);
     if (res.ok) await renderPreinscripcionesView();
+};
+
+(window as any).copyUploadLink = (link: string) => {
+    navigator.clipboard.writeText(link).then(() => {
+        alert('Link copiado al portapapeles.');
+    }).catch(() => {
+        alert('No se pudo copiar el link. Usá el modo manual.');
+    });
+};
+
+(window as any).exportarPorCurso = async () => {
+    const curso = prompt('Ingresá el nombre del curso para exportar:');
+    if (!curso) return;
+    try {
+        const res = await fetch(`api/preinscripciones/export?curso=${encodeURIComponent(curso)}`);
+        if (!res.ok) {
+            const err = await res.json();
+            alert(err.error || 'Error al exportar.');
+            return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `preinscripciones-${curso.replace(/[^a-z0-9]/gi, '-')}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    } catch (e) {
+        alert('Error de conexión al exportar.');
+    }
 };
 
 (window as any).deletePreinscripcion = async (id: number) => {

@@ -2,8 +2,14 @@ import { query } from '../lib/db.js';
 import { requireAuth } from '../lib/auth.js';
 import { putFile, fileExtension, ALLOWED_DOC_EXTENSIONS, MAX_FILE_BYTES } from '../lib/blobs.js';
 import { ok, created, badRequest, unauthorized, readJson, json, methodNotAllowed } from '../lib/http.js';
+import crypto from 'crypto';
+import * as XLSX from 'xlsx';
 
 const ESTADOS = ['pendiente', 'revisada', 'confirmada', 'en_lista_espera', 'descartada'];
+
+function generateToken() {
+    return crypto.randomBytes(32).toString('hex');
+}
 
 async function saveDoc(formData, fieldName) {
     const file = formData.get(fieldName);
@@ -95,6 +101,7 @@ export default async (req) => {
         }
 
         let dniFrenteUrl = null, dniDorsoUrl = null, analiticoUrl = null;
+        const tokenSubida = generateToken();
         if (formData) {
             try {
                 dniFrenteUrl = await saveDoc(formData, 'dni_frente');
@@ -111,7 +118,7 @@ export default async (req) => {
                     nombre, apellido, dni, cuil, sexo, correo_electronico, telefono,
                     domicilio, localidad, fecha_nacimiento, nivel_estudios,
                     curso_codigo, curso_nombre, familia_profesional, turno_preferido, dias_horarios,
-                    dni_frente_url, dni_dorso_url, analitico_url, observaciones, estado
+                    dni_frente_url, dni_dorso_url, analitico_url, token_subida_docs, observaciones, estado
                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'pendiente')
                 RETURNING id_preinscripcion`,
                 [
@@ -129,6 +136,7 @@ export default async (req) => {
                     clean(data.turno_preferido) || null,
                     clean(data.dias_horarios) || null,
                     dniFrenteUrl, dniDorsoUrl, analiticoUrl,
+                    tokenSubida,
                     clean(data.observaciones) || null,
                 ]
             );
@@ -196,6 +204,110 @@ export default async (req) => {
             [estado, obs, id]
         );
         return ok({ message: 'Preinscripción actualizada.' });
+    }
+
+    // ---- Subida de documentos por token (público) ----
+    if (url.pathname.endsWith('/upload-docs') && req.method === 'POST') {
+        const token = url.searchParams.get('token');
+        if (!token) return badRequest('Falta el token de subida.');
+        const { rows } = await query(
+            'SELECT id_preinscripcion FROM preinscripciones WHERE token_subida_docs = $1',
+            [token]
+        );
+        if (!rows.length) return badRequest('Token inválido o expirado.');
+        const id = rows[0].id_preinscripcion;
+
+        const contentType = req.headers.get('content-type') || '';
+        if (!contentType.includes('multipart/form-data')) {
+            return badRequest('Se requiere multipart/form-data.');
+        }
+        const formData = await req.formData();
+        try {
+            const dniFrenteUrl = await saveDoc(formData, 'dni_frente');
+            const dniDorsoUrl = await saveDoc(formData, 'dni_dorso');
+            const analiticoUrl = await saveDoc(formData, 'analitico');
+            const updates = [];
+            const values = [];
+            let idx = 1;
+            if (dniFrenteUrl) { updates.push(`dni_frente_url = $${idx++}`); values.push(dniFrenteUrl); }
+            if (dniDorsoUrl) { updates.push(`dni_dorso_url = $${idx++}`); values.push(dniDorsoUrl); }
+            if (analiticoUrl) { updates.push(`analitico_url = $${idx++}`); values.push(analiticoUrl); }
+            if (updates.length === 0) return badRequest('No se enviaron archivos.');
+            values.push(id);
+            await query(
+                `UPDATE preinscripciones SET ${updates.join(', ')} WHERE id_preinscripcion = $${idx}`,
+                values
+            );
+            return ok({ message: 'Documentos subidos correctamente.' });
+        } catch (e) {
+            return badRequest(e.message);
+        }
+    }
+
+    // ---- Exportar por curso (protegido) ----
+    if (url.pathname.endsWith('/export') && req.method === 'GET') {
+        if (!requireAuth(req)) return unauthorized();
+        const curso = url.searchParams.get('curso');
+        if (!curso) return badRequest('Falta el parámetro curso.');
+        const { rows } = await query(
+            `SELECT
+                id_preinscripcion,
+                nombre,
+                apellido,
+                dni,
+                cuil,
+                sexo,
+                correo_electronico,
+                telefono,
+                domicilio,
+                localidad,
+                fecha_nacimiento,
+                nivel_estudios,
+                curso_codigo,
+                curso_nombre,
+                familia_profesional,
+                turno_preferido,
+                dias_horarios,
+                estado,
+                observaciones,
+                fecha_creacion
+            FROM preinscripciones
+            WHERE curso_nombre = $1
+            ORDER BY fecha_creacion DESC`,
+            [curso]
+        );
+        const data = rows.map(r => ({
+            'N° Preinscripción': r.id_preinscripcion,
+            'Nombre': r.nombre,
+            'Apellido': r.apellido,
+            'DNI': r.dni,
+            'CUIL': r.cuil || '',
+            'Sexo': r.sexo || '',
+            'Email': r.correo_electronico,
+            'Teléfono': r.telefono,
+            'Domicilio': r.domicilio || '',
+            'Localidad': r.localidad || '',
+            'Fecha Nacimiento': r.fecha_nacimiento || '',
+            'Nivel Estudios': r.nivel_estudios || '',
+            'Código Curso': r.curso_codigo || '',
+            'Curso': r.curso_nombre,
+            'Familiar Profesional': r.familia_profesional || '',
+            'Turno Preferido': r.turno_preferido || '',
+            'Días Horarios': r.dias_horarios || '',
+            'Estado': r.estado,
+            'Observaciones': r.observaciones || '',
+            'Fecha Creación': r.fecha_creacion,
+        }));
+        const worksheet = XLSX.utils.json_to_sheet(data);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Preinscripciones');
+        const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+        return new Response(buffer, {
+            headers: {
+                'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition': `attachment; filename="preinscripciones-${curso.replace(/[^a-z0-9]/gi, '-')}.xlsx"`,
+            },
+        });
     }
 
     // ---- DELETE (protegido) ----
