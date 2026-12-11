@@ -301,8 +301,12 @@ export default async (req) => {
         const worksheet = XLSX.utils.json_to_sheet(data);
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, 'Preinscripciones');
-        const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
-        return new Response(buffer, {
+        // Generar base64 y copiar a un Uint8Array propio: el Buffer directo de
+        // XLSX.write viaja sobre un ArrayBuffer del pool de Node y el runtime
+        // serverless puede dañar el binario (Excel lo detecta como corrupto).
+        const b64 = XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
+        const bytes = Uint8Array.from(Buffer.from(b64, 'base64'));
+        return new Response(bytes, {
             headers: {
                 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition': `attachment; filename="preinscripciones-${curso.replace(/[^a-z0-9]/gi, '-')}.xlsx"`,
