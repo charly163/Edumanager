@@ -448,6 +448,11 @@ img {
     border: 1px solid var(--border-soft);
 }
 
+.table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
 .data-table th:last-child,
 .data-table td.actions-cell {
     width: 1%;
