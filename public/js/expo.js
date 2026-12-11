@@ -40,7 +40,7 @@
     async function loadData() {
         try {
             const [coursesRes, statsRes] = await Promise.all([
-                fetch('data/cursos_2026.json'),
+                fetch('data/cursos_2027.json'),
                 fetch('api/preinscripciones?stats=1').catch(() => null)
             ]);
             if (coursesRes && coursesRes.ok) {
@@ -146,8 +146,9 @@
                         <div>
                             <h4 class="course-main-title">${escapeHtml(c.nombre)}</h4>
                             <div class="course-meta-inline">
-                                <span class="code-pill">N° ${escapeHtml(c.codigo)}</span>
-                                <span class="turno-pill">Turno ${escapeHtml(c.turno)}</span>
+                                ${c.codigo && c.codigo !== 'A confirmar' ? `<span class="code-pill">N° ${escapeHtml(c.codigo)}</span>` : ''}
+                                <span class="code-pill">${escapeHtml(c.horas || '')}</span>
+                                ${c.turno && c.turno !== 'A confirmar' ? `<span class="turno-pill">Turno ${escapeHtml(c.turno)}</span>` : ''}
                                 ${preBadge}
                             </div>
                         </div>
@@ -318,7 +319,7 @@
                     <span class="comprobante-code">Comprobante: ${escapeHtml((result && result.comprobante) || 'PRE-' + (result && result.id))}</span>
                     <p style="margin:0.4rem 0 0;">
                         Registramos tu interés en <strong>${escapeHtml(curso)}</strong> (${escapeHtml(horarios)}).<br>
-                        Recordá que la inscripción presencial definitiva será del <strong>23/02 al 06/03</strong> en el día y horario del curso elegido en Calle 56 esq. 135 N° 1999.
+                        Recordá que la inscripción presencial definitiva será del <strong>15/02 al 26/02</strong> en el día y horario del curso elegido en Calle 56 esq. 135, Los Hornos.
                     </p>
                 `);
                 form.reset();

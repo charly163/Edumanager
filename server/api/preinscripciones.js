@@ -119,7 +119,7 @@ export default async (req) => {
                     domicilio, localidad, fecha_nacimiento, nivel_estudios,
                     curso_codigo, curso_nombre, familia_profesional, turno_preferido, dias_horarios,
                     dni_frente_url, dni_dorso_url, analitico_url, token_subida_docs, observaciones, estado
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'pendiente')
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'pendiente')
                 RETURNING id_preinscripcion`,
                 [
                     nombre, apellido, dni,
