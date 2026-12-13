@@ -1216,6 +1216,19 @@ img {
     }
 }
 
+/* Sidebar ocultable */
+#app-container.sidebar-hidden {
+    grid-template-columns: 1fr;
+    grid-template-rows: var(--header-height) 1fr;
+    grid-template-areas:
+        "header"
+        "content";
+}
+
+#app-container.sidebar-hidden #app-nav {
+    display: none;
+}
+
 /* ======================================================
    LOGIN
    ====================================================== */

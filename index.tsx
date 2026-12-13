@@ -194,6 +194,24 @@ const modalTitleEl = document.getElementById('modal-title') as HTMLElement;
 const modalBodyEl = document.getElementById('modal-body') as HTMLElement;
 const modalFooterEl = document.getElementById('modal-footer') as HTMLElement;
 const modalCloseButton = document.getElementById('modal-close-button') as HTMLButtonElement;
+const sidebarToggleButton = document.getElementById('sidebar-toggle-button') as HTMLButtonElement | null;
+
+let sidebarHidden = false;
+
+function applySidebarState() {
+    appContainer?.classList.toggle('sidebar-hidden', sidebarHidden);
+    if (sidebarToggleButton) {
+        const label = sidebarHidden ? 'Mostrar menú' : 'Ocultar menú';
+        sidebarToggleButton.title = label;
+        sidebarToggleButton.setAttribute('aria-label', label);
+    }
+}
+
+function toggleSidebar() {
+    sidebarHidden = !sidebarHidden;
+    try { localStorage.setItem('edumanager-sidebar-hidden', sidebarHidden ? '1' : '0'); } catch (_) {}
+    applySidebarState();
+}
 
 // --- Navigation ---
 function renderNav() {
@@ -2574,6 +2592,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const logoutBtn = document.getElementById('logout-button');
     if (logoutBtn) logoutBtn.onclick = logout;
+    if (sidebarToggleButton) sidebarToggleButton.onclick = toggleSidebar;
+
+    try { sidebarHidden = localStorage.getItem('edumanager-sidebar-hidden') === '1'; } catch (_) {}
+    applySidebarState();
 
     const authed = await checkAuth();
     if (authed) {
