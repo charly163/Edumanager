@@ -58,6 +58,46 @@ export default async (req) => {
         return ok(rows);
     }
 
+    // ---- Subida de documentos por token (público) ----
+    // Debe evaluarse ANTES del POST genérico: si no, el form-data (que solo
+    // trae archivos) cae en la validación de campos y rechaza la subida.
+    if (url.pathname.endsWith('/upload-docs') && req.method === 'POST') {
+        const token = url.searchParams.get('token');
+        if (!token) return badRequest('Falta el token de subida.');
+        const { rows } = await query(
+            'SELECT id_preinscripcion FROM preinscripciones WHERE token_subida_docs = $1',
+            [token]
+        );
+        if (!rows.length) return badRequest('Token inválido o expirado.');
+        const id = rows[0].id_preinscripcion;
+
+        const contentType = req.headers.get('content-type') || '';
+        if (!contentType.includes('multipart/form-data')) {
+            return badRequest('Se requiere multipart/form-data.');
+        }
+        const formData = await req.formData();
+        try {
+            const dniFrenteUrl = await saveDoc(formData, 'dni_frente');
+            const dniDorsoUrl = await saveDoc(formData, 'dni_dorso');
+            const analiticoUrl = await saveDoc(formData, 'analitico');
+            const updates = [];
+            const values = [];
+            let idx = 1;
+            if (dniFrenteUrl) { updates.push(`dni_frente_url = $${idx++}`); values.push(dniFrenteUrl); }
+            if (dniDorsoUrl) { updates.push(`dni_dorso_url = $${idx++}`); values.push(dniDorsoUrl); }
+            if (analiticoUrl) { updates.push(`analitico_url = $${idx++}`); values.push(analiticoUrl); }
+            if (updates.length === 0) return badRequest('No se enviaron archivos.');
+            values.push(id);
+            await query(
+                `UPDATE preinscripciones SET ${updates.join(', ')} WHERE id_preinscripcion = $${idx}`,
+                values
+            );
+            return ok({ message: 'Documentos subidos correctamente.' });
+        } catch (e) {
+            return badRequest(e.message);
+        }
+    }
+
     // ---- POST (público: formulario de la landing) ----
     if (req.method === 'POST') {
         const contentType = req.headers.get('content-type') || '';
@@ -204,44 +244,6 @@ export default async (req) => {
             [estado, obs, id]
         );
         return ok({ message: 'Preinscripción actualizada.' });
-    }
-
-    // ---- Subida de documentos por token (público) ----
-    if (url.pathname.endsWith('/upload-docs') && req.method === 'POST') {
-        const token = url.searchParams.get('token');
-        if (!token) return badRequest('Falta el token de subida.');
-        const { rows } = await query(
-            'SELECT id_preinscripcion FROM preinscripciones WHERE token_subida_docs = $1',
-            [token]
-        );
-        if (!rows.length) return badRequest('Token inválido o expirado.');
-        const id = rows[0].id_preinscripcion;
-
-        const contentType = req.headers.get('content-type') || '';
-        if (!contentType.includes('multipart/form-data')) {
-            return badRequest('Se requiere multipart/form-data.');
-        }
-        const formData = await req.formData();
-        try {
-            const dniFrenteUrl = await saveDoc(formData, 'dni_frente');
-            const dniDorsoUrl = await saveDoc(formData, 'dni_dorso');
-            const analiticoUrl = await saveDoc(formData, 'analitico');
-            const updates = [];
-            const values = [];
-            let idx = 1;
-            if (dniFrenteUrl) { updates.push(`dni_frente_url = $${idx++}`); values.push(dniFrenteUrl); }
-            if (dniDorsoUrl) { updates.push(`dni_dorso_url = $${idx++}`); values.push(dniDorsoUrl); }
-            if (analiticoUrl) { updates.push(`analitico_url = $${idx++}`); values.push(analiticoUrl); }
-            if (updates.length === 0) return badRequest('No se enviaron archivos.');
-            values.push(id);
-            await query(
-                `UPDATE preinscripciones SET ${updates.join(', ')} WHERE id_preinscripcion = $${idx}`,
-                values
-            );
-            return ok({ message: 'Documentos subidos correctamente.' });
-        } catch (e) {
-            return badRequest(e.message);
-        }
     }
 
     // ---- Exportar por curso (protegido) ----
