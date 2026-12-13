@@ -1345,11 +1345,19 @@ async function renderCoursesView() {
     const header = document.createElement('div');
     header.className = 'content-header';
     header.innerHTML = `<h2>Cursos</h2>`;
+    const headerActions = document.createElement('div');
+    headerActions.className = 'header-actions-group';
     const addButton = document.createElement('button');
     addButton.className = 'button button-primary';
     addButton.innerHTML = '<i class="bi bi-plus-lg"></i> Añadir Curso';
     addButton.onclick = () => showAddCourseModal();
-    header.appendChild(addButton);
+    const exportButton = document.createElement('button');
+    exportButton.className = 'button button-secondary';
+    exportButton.innerHTML = '<i class="bi bi-file-earmark-excel"></i> Exportar Excel';
+    exportButton.onclick = () => showExportCourseModal();
+    headerActions.appendChild(addButton);
+    headerActions.appendChild(exportButton);
+    header.appendChild(headerActions);
 
     const searchContainer = document.createElement('div');
     searchContainer.className = 'search-input-container';
@@ -1410,6 +1418,67 @@ function renderCourseTable(data: Course[]) {
                     </tr>`).join('')}
             </tbody>
         </table>`;
+}
+
+async function showExportCourseModal() {
+    if (courses.length === 0) {
+        try { await fetchCourses(); } catch (_) {}
+    }
+    if (courses.length === 0) {
+        alert('No hay cursos registrados para exportar.');
+        return;
+    }
+
+    const escOpt = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const options = courses.map(c => {
+        const label = [c.nro_curso, c.nombre, c.anio ? `(${c.anio})` : ''].filter(Boolean).join(' — ');
+        return `<option value="${c.id_curso}">${escOpt(label)}</option>`;
+    }).join('');
+
+    showModal('Exportar Curso a Excel', `
+        <p>Elegí el curso del que querés descargar los alumnos inscriptos, los datos del curso y la asistencia:</p>
+        <select id="course-export-select" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-color);">
+            ${options}
+        </select>
+    `, [
+        { text: 'Cancelar', class: 'button-secondary', action: hideModal },
+        {
+            text: 'Descargar Excel',
+            class: 'button-primary',
+            action: async () => {
+                const select = document.getElementById('course-export-select') as HTMLSelectElement | null;
+                const courseId = select ? select.value : '';
+                if (!courseId) return;
+                const course = courses.find(c => String(c.id_curso) === courseId);
+                try {
+                    const res = await fetch(`api/cursos/export?id_curso=${encodeURIComponent(courseId)}`);
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => ({ error: 'Error al exportar.' }));
+                        alert(err.error || 'Error al exportar.');
+                        return;
+                    }
+                    const blob = await res.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    const safeName = (course?.nombre || String(courseId))
+                        .normalize('NFD')
+                        .replace(/[\u0300-\u036f]/g, '')
+                        .replace(/[^a-z0-9]+/gi, '-')
+                        .replace(/^-|-$/g, '')
+                        .toLowerCase();
+                    a.download = `curso-${safeName || courseId}.xlsx`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    hideModal();
+                } catch (e) {
+                    alert('Error de conexión al exportar.');
+                }
+            },
+        },
+    ]);
 }
 
 async function handleSaveCourse(id?: number, existingPdfUrl?: string) {
