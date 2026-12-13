@@ -138,6 +138,14 @@ interface Preinscripcion {
     fecha_creacion: string;
 }
 
+interface SearchResult {
+    type: 'student' | 'teacher' | 'course' | 'enrollment' | 'preenrollment';
+    id: number;
+    label: string;
+    subtitle: string;
+    viewId: string;
+}
+
 interface NavItem {
     id: string;
     label: string;
@@ -2585,6 +2593,192 @@ async function handleSaveUser(id?: number) {
 };
 
 // ======================================================
+// GLOBAL SEARCH
+// ======================================================
+async function performGlobalSearch(query: string): Promise<SearchResult[]> {
+    if (!query || query.length < 2) return [];
+    const q = query.toLowerCase();
+
+    const results: SearchResult[] = [];
+
+    // Search in students
+    if (students.length === 0) {
+        try {
+            const sRes = await fetch('api/alumnos');
+            if (sRes.ok) students = await sRes.json();
+        } catch (_) {}
+    }
+    students.forEach(s => {
+        if (s.nombre.toLowerCase().includes(q) || s.apellido.toLowerCase().includes(q) || s.dni.includes(q)) {
+            results.push({
+                type: 'student',
+                id: s.id_alumno,
+                label: `${s.nombre} ${s.apellido}`,
+                subtitle: `DNI: ${s.dni}`,
+                viewId: 'students'
+            });
+        }
+    });
+
+    // Search in teachers
+    if (teachers.length === 0) {
+        try {
+            const tRes = await fetch('api/profesores');
+            if (tRes.ok) teachers = await tRes.json();
+        } catch (_) {}
+    }
+    teachers.forEach(t => {
+        if (t.nombre.toLowerCase().includes(q) || t.apellido.toLowerCase().includes(q) || (t.especialidad && t.especialidad.toLowerCase().includes(q))) {
+            results.push({
+                type: 'teacher',
+                id: t.id_profesor,
+                label: `${t.nombre} ${t.apellido}`,
+                subtitle: t.especialidad || 'Profesor',
+                viewId: 'teachers'
+            });
+        }
+    });
+
+    // Search in courses
+    if (courses.length === 0) {
+        try {
+            const cRes = await fetch('api/cursos');
+            if (cRes.ok) courses = await cRes.json();
+        } catch (_) {}
+    }
+    courses.forEach(c => {
+        if (c.nombre.toLowerCase().includes(q) || (c.nro_curso && c.nro_curso.toLowerCase().includes(q))) {
+            results.push({
+                type: 'course',
+                id: c.id_curso,
+                label: c.nombre,
+                subtitle: c.nro_curso ? `N° ${c.nro_curso}` : 'Curso',
+                viewId: 'courses'
+            });
+        }
+    });
+
+    // Search in preinscripciones
+    if (preinscripciones.length === 0) {
+        try {
+            const preRes = await fetch('api/preinscripciones');
+            if (preRes.ok) preinscripciones = await preRes.json();
+        } catch (_) {}
+    }
+    preinscripciones.forEach(p => {
+        if (p.nombre.toLowerCase().includes(q) || p.apellido.toLowerCase().includes(q) || p.dni.includes(q) || p.curso_nombre.toLowerCase().includes(q)) {
+            results.push({
+                type: 'preenrollment',
+                id: p.id_preinscripcion,
+                label: `${p.nombre} ${p.apellido}`,
+                subtitle: `Preinscripción: ${p.curso_nombre}`,
+                viewId: 'preenrollments'
+            });
+        }
+    });
+
+    // Limit results
+    return results.slice(0, 10);
+}
+
+function showGlobalSearchDropdown(results: SearchResult[]) {
+    const searchContainer = document.querySelector('.search-bar-container') as HTMLElement;
+    if (!searchContainer) return;
+
+    // Remove existing dropdown
+    const existing = document.getElementById('global-search-dropdown');
+    if (existing) existing.remove();
+
+    if (results.length === 0) return;
+
+    const dropdown = document.createElement('div');
+    dropdown.id = 'global-search-dropdown';
+    dropdown.className = 'global-search-dropdown';
+
+    const typeIcons: { [key: string]: string } = {
+        student: 'bi-person-fill',
+        teacher: 'bi-person-badge-fill',
+        course: 'bi-book-fill',
+        enrollment: 'bi-card-checklist',
+        preenrollment: 'bi-stars'
+    };
+
+    dropdown.innerHTML = results.map(r => `
+        <div class="search-result-item" data-type="${r.type}" data-id="${r.id}" data-view="${r.viewId}">
+            <i class="bi ${typeIcons[r.type] || 'bi-search'}"></i>
+            <div class="search-result-content">
+                <div class="search-result-label">${r.label}</div>
+                <div class="search-result-subtitle">${r.subtitle}</div>
+            </div>
+        </div>
+    `).join('');
+
+    searchContainer.style.position = 'relative';
+    searchContainer.appendChild(dropdown);
+
+    // Add click handlers
+    dropdown.querySelectorAll('.search-result-item').forEach(item => {
+        item.addEventListener('click', () => {
+            const viewId = item.getAttribute('data-view');
+            const type = item.getAttribute('data-type');
+            const id = parseInt(item.getAttribute('data-id') || '0');
+
+            if (viewId) {
+                navigateTo(viewId);
+                dropdown.remove();
+                const searchInput = searchContainer.querySelector('input') as HTMLInputElement;
+                if (searchInput) searchInput.value = '';
+            }
+        });
+    });
+}
+
+function hideGlobalSearchDropdown() {
+    const existing = document.getElementById('global-search-dropdown');
+    if (existing) existing.remove();
+}
+
+function setupGlobalSearch() {
+    const searchContainer = document.querySelector('.search-bar-container');
+    const searchInput = searchContainer?.querySelector('input[type="search"]') as HTMLInputElement;
+    if (!searchInput) return;
+
+    let debounceTimer: number;
+
+    searchInput.addEventListener('input', (e) => {
+        clearTimeout(debounceTimer);
+        const query = (e.target as HTMLInputElement).value.trim();
+
+        if (query.length < 2) {
+            hideGlobalSearchDropdown();
+            return;
+        }
+
+        debounceTimer = window.setTimeout(async () => {
+            const results = await performGlobalSearch(query);
+            showGlobalSearchDropdown(results);
+        }, 300);
+    });
+
+    searchInput.addEventListener('blur', () => {
+        // Delay hiding to allow click on dropdown items
+        setTimeout(hideGlobalSearchDropdown, 200);
+    });
+
+    searchInput.addEventListener('focus', () => {
+        const query = searchInput.value.trim();
+        if (query.length >= 2) {
+            performGlobalSearch(query).then(showGlobalSearchDropdown);
+        }
+    });
+
+    // Close on Escape
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') hideGlobalSearchDropdown();
+    });
+}
+
+// ======================================================
 // APP INIT
 // ======================================================
 document.addEventListener('DOMContentLoaded', async () => {
@@ -2601,6 +2795,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try { sidebarHidden = localStorage.getItem('edumanager-sidebar-hidden') === '1'; } catch (_) {}
     applySidebarState();
+
+    setupGlobalSearch();
 
     const authed = await checkAuth();
     if (authed) {
