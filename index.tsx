@@ -41,6 +41,7 @@ interface Course {
     planificacion_pdf_url?: string;
     profesor_nombre?: string;
     profesor_apellido?: string;
+    cantidad_alumnos?: number;
 }
 
 interface Inscripcion {
@@ -1422,7 +1423,11 @@ function renderCourseTable(data: Course[]) {
                             <div><i class="bi bi-geo-alt"></i> ${c.aula || '-'}</div>
                             <div class="text-muted"><i class="bi bi-clock"></i> ${c.dias_horarios || '-'}</div>
                         </td>
-                        <td>${c.capacidad}</td>
+                        <td>
+                            <span style="${(c.cantidad_alumnos || 0) >= c.capacidad ? 'color:#ef4444; font-weight:600;' : ''}">
+                                ${c.cantidad_alumnos || 0}/${c.capacidad}
+                            </span>
+                        </td>
                         <td>
                             ${c.planificacion_pdf_url 
                                 ? `<a href="${c.planificacion_pdf_url}" target="_blank" class="action-link" title="Ver Plan"><i class="bi bi-file-pdf-fill" style="font-size:1.2rem; color:#ef4444"></i></a>` 

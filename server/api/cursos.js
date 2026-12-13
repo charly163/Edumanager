@@ -124,8 +124,16 @@ export default async (req) => {
         }
 
         const { rows } = await query(`
-            SELECT c.*, p.nombre AS profesor_nombre, p.apellido AS profesor_apellido
-            FROM cursos c LEFT JOIN profesores p ON c.id_profesor_asignado = p.id_profesor
+            SELECT c.*, p.nombre AS profesor_nombre, p.apellido AS profesor_apellido,
+                   COALESCE(cnt.cantidad_alumnos, 0) AS cantidad_alumnos
+            FROM cursos c
+            LEFT JOIN profesores p ON c.id_profesor_asignado = p.id_profesor
+            LEFT JOIN (
+                SELECT id_curso, COUNT(*) AS cantidad_alumnos
+                FROM inscripciones
+                WHERE estado IN ('activa', 'completada')
+                GROUP BY id_curso
+            ) cnt ON c.id_curso = cnt.id_curso
             ORDER BY c.nombre ASC`);
         return ok(rows);
     }
