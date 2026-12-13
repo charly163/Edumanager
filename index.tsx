@@ -1750,6 +1750,17 @@ const ESTADO_BADGE: Record<string, string> = {
     otro: 'badge-info',
 };
 
+function formatDateSafely(dateStr: string | null | undefined): string {
+    if (!dateStr) return '-';
+    try {
+        const date = new Date(dateStr);
+        if (isNaN(date.getTime())) return '-';
+        return date.toLocaleDateString('es-ES');
+    } catch (_) {
+        return '-';
+    }
+}
+
 function renderInscripcionTable(data: Inscripcion[]) {
     const container = document.getElementById('inscripciones-table-container');
     if (!container) return;
@@ -1766,7 +1777,7 @@ function renderInscripcionTable(data: Inscripcion[]) {
                         <td>${i.alumno_nombre} ${i.alumno_apellido}</td>
                         <td>${i.alumno_dni}</td>
                         <td>${i.curso_nombre}</td>
-                        <td>${new Date(i.fecha_inscripcion + 'T00:00:00Z').toLocaleDateString('es-ES')}</td>
+                        <td>${formatDateSafely(i.fecha_inscripcion)}</td>
                         <td><span class="badge ${ESTADO_BADGE[i.estado] || 'badge-info'}">${i.estado}</span></td>
                         <td>
                             <a href="#" class="action-link" onclick="event.preventDefault(); window.editInscripcion(${i.id_inscripcion})">Editar</a>
@@ -2380,7 +2391,7 @@ async function renderHistorialAsistencia() {
                         ${myInscripciones.map(i => `
                             <tr>
                                 <td>${i.curso_nombre}</td>
-                                <td>${new Date(i.fecha_inscripcion).toLocaleDateString()}</td>
+                                <td>${formatDateSafely(i.fecha_inscripcion)}</td>
                                 <td><span class="badge ${ESTADO_BADGE[i.estado] || 'badge-info'}">${i.estado}</span></td>
                             </tr>
                         `).join('')}
