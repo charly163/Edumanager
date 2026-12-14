@@ -60,6 +60,7 @@ interface Inscripcion {
 interface Pago {
     id_pago: number;
     id_alumno: number;
+    id_curso?: number;
     monto: number;
     concepto: string;
     fecha_pago: string;
@@ -69,6 +70,8 @@ interface Pago {
     alumno_nombre: string;
     alumno_apellido: string;
     alumno_dni: string;
+    curso_nombre?: string;
+    nro_curso?: string;
 }
 
 interface Asistencia {
@@ -194,6 +197,7 @@ let users: Usuario[] = [];
 
 let currentView: string = 'dashboard';
 let attendanceSubView: 'tomar' | 'historial' = 'tomar';
+let pagosSubView: 'lista' | 'estadisticas' | 'cursos' = 'lista';
 
 const appContainer = document.getElementById('app-container') as HTMLElement;
 const appNav = document.getElementById('app-nav') as HTMLElement;
@@ -1855,27 +1859,51 @@ async function fetchPagos() {
 async function renderPagosView() {
     appContent.innerHTML = '<p>Cargando pagos...</p>';
     try {
-        await Promise.all([fetchPagos(), fetchStudents()]);
+        await Promise.all([fetchPagos(), fetchStudents(), fetchCourses()]);
     } catch (error) {
         appContent.innerHTML = `<div class="content-header"><h2>Pagos</h2></div><div class="error-message"><strong>Error al cargar.</strong></div>`;
         return;
     }
     appContent.innerHTML = '';
 
-    // Summary cards
-    const totalCobrado = pagos.filter(p => p.estado === 'pagado').reduce((s, p) => s + Number(p.monto), 0);
-    const totalPendiente = pagos.filter(p => p.estado === 'pendiente').reduce((s, p) => s + Number(p.monto), 0);
-    const totalVencido = pagos.filter(p => p.estado === 'vencido').reduce((s, p) => s + Number(p.monto), 0);
-
     const header = document.createElement('div');
     header.className = 'content-header';
-    header.innerHTML = `<h2>Pagos</h2>`;
+    header.innerHTML = `
+        <h2>Pagos</h2>
+        <div class="view-tabs">
+            <button class="tab-btn ${pagosSubView === 'lista' ? 'active' : ''}" onclick="window.setPagosSubView('lista')">Lista de Pagos</button>
+            <button class="tab-btn ${pagosSubView === 'estadisticas' ? 'active' : ''}" onclick="window.setPagosSubView('estadisticas')">Estadísticas por Mes</button>
+            <button class="tab-btn ${pagosSubView === 'cursos' ? 'active' : ''}" onclick="window.setPagosSubView('cursos')">Reporte por Curso</button>
+        </div>
+    `;
     const addBtn = document.createElement('button');
     addBtn.className = 'button button-primary';
     addBtn.innerHTML = '<i class="bi bi-plus-lg"></i> Registrar Pago';
     addBtn.onclick = () => showAddPagoModal();
     header.appendChild(addBtn);
     appContent.appendChild(header);
+
+    const container = document.createElement('div');
+    container.id = 'pagos-container';
+    appContent.appendChild(container);
+
+    if (pagosSubView === 'lista') {
+        renderPagosListView();
+    } else if (pagosSubView === 'estadisticas') {
+        renderPagosStatsView();
+    } else if (pagosSubView === 'cursos') {
+        renderPagosCourseView();
+    }
+}
+
+function renderPagosListView() {
+    const container = document.getElementById('pagos-container');
+    if (!container) return;
+
+    // Summary cards
+    const totalCobrado = pagos.filter(p => p.estado === 'pagado').reduce((s, p) => s + Number(p.monto), 0);
+    const totalPendiente = pagos.filter(p => p.estado === 'pendiente').reduce((s, p) => s + Number(p.monto), 0);
+    const totalVencido = pagos.filter(p => p.estado === 'vencido').reduce((s, p) => s + Number(p.monto), 0);
 
     const summaryHtml = document.createElement('div');
     summaryHtml.className = 'stats-grid';
@@ -1897,16 +1925,16 @@ async function renderPagosView() {
             <div class="stat-icon" style="background:linear-gradient(135deg,#555D4E,#6B7363);"><i class="bi bi-receipt"></i></div>
             <div class="stat-info"><span class="stat-value">${pagos.length}</span><span class="stat-label">Total Registros</span></div>
         </div>`;
-    appContent.appendChild(summaryHtml);
+    container.appendChild(summaryHtml);
 
     const searchContainer = document.createElement('div');
     searchContainer.className = 'search-input-container';
-    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por alumno o concepto..." id="pagos-search-input">`;
-    appContent.appendChild(searchContainer);
+    searchContainer.innerHTML = `<i class="bi bi-search"></i><input type="search" placeholder="Buscar por alumno, concepto o curso..." id="pagos-search-input">`;
+    container.appendChild(searchContainer);
 
     const tableContainer = document.createElement('div');
     tableContainer.id = 'pagos-table-container';
-    appContent.appendChild(tableContainer);
+    container.appendChild(tableContainer);
     renderPagoTable(pagos);
 
     const searchInput = document.getElementById('pagos-search-input') as HTMLInputElement;
@@ -1915,7 +1943,8 @@ async function renderPagosView() {
             const q = (e.target as HTMLInputElement).value.toLowerCase();
             renderPagoTable(pagos.filter(p =>
                 p.alumno_nombre.toLowerCase().includes(q) || p.alumno_apellido.toLowerCase().includes(q) ||
-                p.concepto.toLowerCase().includes(q) || p.alumno_dni.includes(q)
+                p.concepto.toLowerCase().includes(q) || p.alumno_dni.includes(q) ||
+                (p.curso_nombre && p.curso_nombre.toLowerCase().includes(q))
             ));
         });
     }
@@ -1930,14 +1959,15 @@ function renderPagoTable(data: Pago[]) {
     }
     container.innerHTML = `
         <table class="data-table">
-            <thead><tr><th>Alumno</th><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Método</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <thead><tr><th>Alumno</th><th>Curso</th><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Método</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>
                 ${data.map(p => `
                     <tr>
                         <td>${p.alumno_nombre} ${p.alumno_apellido}</td>
+                        <td>${p.curso_nombre ? p.curso_nombre : '<span class="text-muted">Sin asignar</span>'}</td>
                         <td>${p.concepto}</td>
                         <td><strong>$${Number(p.monto).toLocaleString('es-AR')}</strong></td>
-                        <td>${new Date(p.fecha_pago + 'T00:00:00Z').toLocaleDateString('es-ES')}</td>
+                        <td>${p.fecha_pago ? new Date(`${p.fecha_pago}T00:00:00`).toLocaleDateString('es-AR') : '-'}</td>
                         <td>${p.metodo_pago}</td>
                         <td><span class="badge ${ESTADO_BADGE[p.estado] || 'badge-info'}">${p.estado}</span></td>
                         <td>
@@ -1949,16 +1979,243 @@ function renderPagoTable(data: Pago[]) {
         </table>`;
 }
 
+function renderPagosStatsView() {
+    const container = document.getElementById('pagos-container');
+    if (!container) return;
+
+    // Get last 6 months
+    const months: string[] = [];
+    const now = new Date();
+    for (let i = 0; i < 6; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        months.push(`${year}-${month}`);
+    }
+
+    const monthNames: { [key: string]: string } = {
+        '01': 'Enero', '02': 'Febrero', '03': 'Marzo', '04': 'Abril',
+        '05': 'Mayo', '06': 'Junio', '07': 'Julio', '08': 'Agosto',
+        '09': 'Septiembre', '10': 'Octubre', '11': 'Noviembre', '12': 'Diciembre'
+    };
+
+    container.innerHTML = `
+        <div class="form-row" style="margin-bottom: 20px;">
+            <div class="form-group">
+                <label for="stats-month-select">Seleccionar Mes</label>
+                <select id="stats-month-select">
+                    ${months.map(m => {
+                        const [year, month] = m.split('-');
+                        return `<option value="${m}">${monthNames[month]} ${year}</option>`;
+                    }).join('')}
+                </select>
+            </div>
+        </div>
+        <div id="stats-content"></div>
+    `;
+
+    const updateStats = () => {
+        const selectedMonth = (document.getElementById('stats-month-select') as HTMLSelectElement)?.value;
+        if (!selectedMonth) return;
+
+        const monthPagos = pagos.filter(p => p.fecha_pago && p.fecha_pago.startsWith(selectedMonth));
+        const totalCobrado = monthPagos.filter(p => p.estado === 'pagado').reduce((s, p) => s + Number(p.monto), 0);
+        const totalPagos = monthPagos.length;
+
+        // Payment method breakdown for collected payments only.
+        const metodoStats: { [key: string]: { count: number; total: number } } = {};
+        monthPagos.filter(p => p.estado === 'pagado').forEach(p => {
+            if (!metodoStats[p.metodo_pago]) {
+                metodoStats[p.metodo_pago] = { count: 0, total: 0 };
+            }
+            metodoStats[p.metodo_pago].count++;
+            metodoStats[p.metodo_pago].total += Number(p.monto);
+        });
+
+        const statsContent = document.getElementById('stats-content');
+        if (!statsContent) return;
+
+        statsContent.innerHTML = `
+            <div class="stats-grid" style="margin-bottom: 20px;">
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:linear-gradient(135deg,#A5C914,#6B7363);"><i class="bi bi-cash-coin"></i></div>
+                    <div class="stat-info"><span class="stat-value">$${totalCobrado.toLocaleString('es-AR')}</span><span class="stat-label">Total Cobrado</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:linear-gradient(135deg,#FFE55E,#A5C914); color:#2A3024;"><i class="bi bi-receipt"></i></div>
+                    <div class="stat-info"><span class="stat-value">${totalPagos}</span><span class="stat-label">Cantidad de Pagos</span></div>
+                </div>
+            </div>
+
+            <h3>Formas de Pago (pagados)</h3>
+            <table class="data-table" style="margin-bottom: 20px;">
+                <thead><tr><th>Método</th><th>Cantidad</th><th>Total</th><th>Porcentaje</th></tr></thead>
+                <tbody>
+                    ${Object.entries(metodoStats).map(([metodo, stats]) => {
+                        const porcentaje = totalCobrado > 0 ? ((stats.total / totalCobrado) * 100).toFixed(1) : '0';
+                        return `
+                            <tr>
+                                <td style="text-transform: capitalize;">${metodo}</td>
+                                <td>${stats.count}</td>
+                                <td>$${stats.total.toLocaleString('es-AR')}</td>
+                                <td>${porcentaje}%</td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+
+            <h3>Acumulado por Mes (Últimos 6 meses)</h3>
+            <table class="data-table">
+                <thead><tr><th>Mes</th><th>Total Cobrado</th><th>Cantidad</th></tr></thead>
+                <tbody>
+                    ${months.map(m => {
+                        const [year, month] = m.split('-');
+                        const monthData = pagos.filter(p => p.fecha_pago && p.fecha_pago.startsWith(m) && p.estado === 'pagado');
+                        const total = monthData.reduce((s, p) => s + Number(p.monto), 0);
+                        return `
+                            <tr>
+                                <td>${monthNames[month]} ${year}</td>
+                                <td>$${total.toLocaleString('es-AR')}</td>
+                                <td>${monthData.length}</td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        `;
+    };
+
+    (document.getElementById('stats-month-select') as HTMLSelectElement)?.addEventListener('change', updateStats);
+    updateStats();
+}
+
+function renderPagosCourseView() {
+    const container = document.getElementById('pagos-container');
+    if (!container) return;
+
+    container.innerHTML = `
+        <div class="form-row" style="margin-bottom: 20px;">
+            <div class="form-group">
+                <label for="course-stats-select">Seleccionar Curso</label>
+                <select id="course-stats-select">
+                    <option value="">-- Todos los Cursos --</option>
+                    ${courses.map(c => `<option value="${c.id_curso}">${c.nombre}</option>`).join('')}
+                </select>
+            </div>
+        </div>
+        <div id="course-stats-content"></div>
+    `;
+
+    const updateCourseStats = () => {
+        const selectedCourseId = (document.getElementById('course-stats-select') as HTMLSelectElement)?.value;
+        const courseStatsContent = document.getElementById('course-stats-content');
+        if (!courseStatsContent) return;
+
+        // Get payments for selected course or all courses
+        let coursePagos: Pago[];
+        if (selectedCourseId) {
+            coursePagos = pagos.filter(p => p.id_curso === parseInt(selectedCourseId) && p.estado === 'pagado');
+        } else {
+            // Show summary for all courses
+            const courseSummary = courses.map(c => {
+                const coursePagos = pagos.filter(p => p.id_curso === c.id_curso && p.estado === 'pagado');
+                const total = coursePagos.reduce((s, p) => s + Number(p.monto), 0);
+                return {
+                    course: c,
+                    total,
+                    count: coursePagos.length
+                };
+            }).filter(cs => cs.count > 0);
+
+            courseStatsContent.innerHTML = `
+                <h3>Resumen por Curso</h3>
+                <table class="data-table">
+                    <thead><tr><th>Curso</th><th>Cantidad de Pagos</th><th>Total Recaudado</th><th>Acciones</th></tr></thead>
+                    <tbody>
+                        ${courseSummary.map(cs => `
+                            <tr>
+                                <td>${cs.course.nombre}</td>
+                                <td>${cs.count}</td>
+                                <td>$${cs.total.toLocaleString('es-AR')}</td>
+                                <td>
+                                    <a href="#" class="action-link" onclick="event.preventDefault(); window.viewCoursePayments(${cs.course.id_curso})">Ver Detalle</a>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            return;
+        }
+
+        // Show detail for selected course
+        const selectedCourse = courses.find(c => c.id_curso === parseInt(selectedCourseId));
+        if (!selectedCourse) return;
+
+        const totalCobrado = coursePagos.filter(p => p.estado === 'pagado').reduce((s, p) => s + Number(p.monto), 0);
+        const totalPagos = coursePagos.length;
+
+        courseStatsContent.innerHTML = `
+            <div class="stats-grid" style="margin-bottom: 20px;">
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:linear-gradient(135deg,#A5C914,#6B7363);"><i class="bi bi-book-fill"></i></div>
+                    <div class="stat-info"><span class="stat-value">${selectedCourse.nombre}</span><span class="stat-label">Curso</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:linear-gradient(135deg,#FFE55E,#A5C914); color:#2A3024;"><i class="bi bi-cash-coin"></i></div>
+                    <div class="stat-info"><span class="stat-value">$${totalCobrado.toLocaleString('es-AR')}</span><span class="stat-label">Total Recaudado</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:linear-gradient(135deg,#555D4E,#6B7363);"><i class="bi bi-receipt"></i></div>
+                    <div class="stat-info"><span class="stat-value">${totalPagos}</span><span class="stat-label">Cantidad de Pagos</span></div>
+                </div>
+            </div>
+
+            <h3>Alumnos que Pagaron</h3>
+            <table class="data-table">
+                <thead><tr><th>Alumno</th><th>DNI</th><th>Concepto</th><th>Monto</th><th>Fecha</th><th>Método</th></tr></thead>
+                <tbody>
+                    ${coursePagos.length ? coursePagos.map(p => `
+                        <tr>
+                            <td>${p.alumno_nombre} ${p.alumno_apellido}</td>
+                            <td>${p.alumno_dni}</td>
+                            <td>${p.concepto}</td>
+                            <td>$${Number(p.monto).toLocaleString('es-AR')}</td>
+                            <td>${p.fecha_pago ? new Date(`${p.fecha_pago}T00:00:00`).toLocaleDateString('es-AR') : '-'}</td>
+                            <td>${p.metodo_pago}</td>
+                        </tr>
+                    `).join('') : '<tr><td colspan="6">Todavía no hay pagos registrados para este curso.</td></tr>'}
+                </tbody>
+            </table>
+        `;
+    };
+
+    (document.getElementById('course-stats-select') as HTMLSelectElement)?.addEventListener('change', updateCourseStats);
+    updateCourseStats();
+}
+
+(window as any).viewCoursePayments = (courseId: number) => {
+    (document.getElementById('course-stats-select') as HTMLSelectElement).value = String(courseId);
+    const event = new Event('change');
+    (document.getElementById('course-stats-select') as HTMLSelectElement).dispatchEvent(event);
+};
+
 async function showAddPagoModal(pago?: Pago) {
     if (students.length === 0) { try { await fetchStudents(); } catch (_) {} }
+    if (courses.length === 0) { try { await fetchCourses(); } catch (_) {} }
     const isEditing = !!pago;
     const studentOptions = students.map(s => `<option value="${s.id_alumno}" ${pago?.id_alumno === s.id_alumno ? 'selected' : ''}>${s.nombre} ${s.apellido} (${s.dni})</option>`).join('');
+    const courseOptions = courses.map(c => `<option value="${c.id_curso}" ${pago?.id_curso === c.id_curso ? 'selected' : ''}>${c.nombre}</option>`).join('');
     const metodoPagoOptions = ['efectivo','transferencia','tarjeta','otro'].map(m => `<option value="${m}" ${(pago?.metodo_pago||'efectivo')===m?'selected':''}>${m}</option>`).join('');
     const estadoPagoOptions = ['pagado','pendiente','vencido'].map(e => `<option value="${e}" ${(pago?.estado||'pagado')===e?'selected':''}>${e}</option>`).join('');
     const formHtml = `
         <form id="pago-form">
             <div class="form-group"><label for="pago-alumno">Alumno *</label>
                 <select id="pago-alumno"><option value="">-- Seleccionar --</option>${studentOptions}</select>
+            </div>
+            <div class="form-group"><label for="pago-curso">Curso (opcional)</label>
+                <select id="pago-curso"><option value="">-- Sin asignar --</option>${courseOptions}</select>
             </div>
             <div class="form-row">
                 <div class="form-group"><label for="pago-monto">Monto *</label><input type="number" id="pago-monto" value="${pago?.monto || ''}" min="0" step="0.01" placeholder="0.00"></div>
@@ -1979,6 +2236,7 @@ async function showAddPagoModal(pago?: Pago) {
 
 async function handleSavePago(id?: number) {
     const id_alumno = (document.getElementById('pago-alumno') as HTMLSelectElement)?.value;
+    const id_curso = (document.getElementById('pago-curso') as HTMLSelectElement)?.value;
     const monto = (document.getElementById('pago-monto') as HTMLInputElement)?.value;
     const concepto = (document.getElementById('pago-concepto') as HTMLInputElement)?.value;
     const fecha_pago = (document.getElementById('pago-fecha') as HTMLInputElement)?.value;
@@ -1988,7 +2246,7 @@ async function handleSavePago(id?: number) {
 
     if (!id_alumno || !monto || !concepto) { alert('Alumno, monto y concepto son obligatorios.'); return; }
 
-    const body: any = { id_alumno, monto: parseFloat(monto), concepto, fecha_pago, metodo_pago, estado, observaciones: observaciones || null };
+    const body: any = { id_alumno, id_curso: id_curso || null, monto: parseFloat(monto), concepto, fecha_pago, metodo_pago, estado, observaciones: observaciones || null };
     if (id) body.id_pago = id;
 
     try {
@@ -2255,6 +2513,11 @@ async function renderHistorialAsistencia() {
     renderAsistenciaView();
 };
 
+(window as any).setPagosSubView = (subView: 'lista' | 'estadisticas' | 'cursos') => {
+    pagosSubView = subView;
+    renderPagosView();
+};
+
 // ======================================================
 // GLOBAL WINDOW BINDINGS (for inline onclick)
 // ======================================================
@@ -2417,7 +2680,7 @@ async function renderHistorialAsistencia() {
                         <tr>
                             <td>${p.concepto}</td>
                             <td>$${Number(p.monto).toLocaleString()}</td>
-                            <td>${new Date(p.fecha_pago).toLocaleDateString()}</td>
+                            <td>${p.fecha_pago ? new Date(`${p.fecha_pago}T00:00:00`).toLocaleDateString('es-AR') : '-'}</td>
                             <td><span class="badge ${ESTADO_BADGE[p.estado] || 'badge-info'}">${p.estado}</span></td>
                         </tr>
                     `).join('')}

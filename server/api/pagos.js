@@ -8,9 +8,11 @@ export default async (req) => {
 
     if (req.method === 'GET') {
         const { rows } = await query(`
-            SELECT p.*, a.nombre AS alumno_nombre, a.apellido AS alumno_apellido, a.dni AS alumno_dni
+            SELECT p.*, a.nombre AS alumno_nombre, a.apellido AS alumno_apellido, a.dni AS alumno_dni,
+                   c.nombre AS curso_nombre, c.nro_curso
             FROM pagos p
             JOIN alumnos a ON p.id_alumno = a.id_alumno
+            LEFT JOIN cursos c ON p.id_curso = c.id_curso
             ORDER BY p.fecha_pago DESC`);
         return ok(rows);
     }
@@ -22,10 +24,10 @@ export default async (req) => {
         }
         try {
             const { rows } = await query(
-                `INSERT INTO pagos (id_alumno, monto, concepto, fecha_pago, metodo_pago, estado, observaciones)
-                 VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7) RETURNING id_pago`,
+                `INSERT INTO pagos (id_alumno, id_curso, monto, concepto, fecha_pago, metodo_pago, estado, observaciones)
+                 VALUES ($1,$2,$3,$4,COALESCE($5::date, CURRENT_DATE),$6,$7,$8) RETURNING id_pago`,
                 [
-                    data.id_alumno, data.monto, data.concepto, data.fecha_pago ?? null,
+                    data.id_alumno, data.id_curso ?? null, data.monto, data.concepto, data.fecha_pago ?? null,
                     data.metodo_pago ?? 'efectivo', data.estado ?? 'pagado', data.observaciones ?? null,
                 ]
             );
@@ -40,18 +42,18 @@ export default async (req) => {
         if (!data.id_pago) return badRequest('Se requiere id_pago.');
         try {
             await query(
-                `UPDATE pagos SET monto=$1, concepto=$2, fecha_pago=COALESCE($3::date, CURRENT_DATE),
-                    metodo_pago=$4, estado=$5, observaciones=$6
-                 WHERE id_pago=$7`,
+                `UPDATE pagos SET id_curso=$1, monto=$2, concepto=$3, fecha_pago=COALESCE($4::date, CURRENT_DATE),
+                    metodo_pago=$5, estado=$6, observaciones=$7
+                 WHERE id_pago=$8`,
                 [
-                    data.monto, data.concepto, data.fecha_pago ?? null,
+                    data.id_curso ?? null, data.monto, data.concepto, data.fecha_pago ?? null,
                     data.metodo_pago ?? 'efectivo', data.estado ?? 'pagado', data.observaciones ?? null,
                     data.id_pago,
                 ]
             );
             return ok({ message: 'Pago actualizado.' });
         } catch (e) {
-            return badRequest('Error al actualizar pago.');
+            return badRequest(`Error al actualizar pago: ${e.message}`);
         }
     }
 

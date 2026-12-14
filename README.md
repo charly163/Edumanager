@@ -44,7 +44,7 @@ Navegador
 | `/api/profesores` | GET/POST/PUT/DELETE | sí |
 | `/api/cursos` | GET/POST/PUT/DELETE | sí |
 | `/api/inscripciones` | GET/POST/PUT/DELETE | sí |
-| `/api/pagos` | GET/POST/PUT/DELETE | sí |
+| `/api/pagos` | GET/POST/PUT/DELETE | sí (permite asociar cada pago a un curso) |
 | `/api/asistencias` | GET/POST/DELETE | sí |
 | `/api/upload` | POST (multipart, solo PDF ≤ 20 MB) | sí |
 | `/api/files/<key>` | GET/HEAD (streaming desde Blobs) | sí |
@@ -63,6 +63,15 @@ Las respuestas replican los contratos de los antiguos `api/*_api.php` (mismos ca
 1. Crear cuenta gratis en <https://neon.tech> → nuevo proyecto (región cercana, ej. `sa-east-1` o `us-east-1`).
 2. Copiar el **connection string** (incluye `postgres://user:pass@host/db?sslmode=require`).
 3. En el SQL Editor de Neon, pegar y ejecutar `db/schema-postgres.sql`.
+
+Si la base ya estaba creada, aplicar la migración para asociar pagos a cursos:
+
+```powershell
+$env:DATABASE_URL="postgres://..."
+node scripts/migrate-add-pagos-curso.mjs
+```
+
+Los pagos existentes quedan sin curso (`id_curso = NULL`); los nuevos pueden asociarse desde la vista Pagos.
 
 ### 2. Variables de entorno en Netlify
 
@@ -172,7 +181,8 @@ edumanager/
 ├── db/schema-postgres.sql       # Esquema Neon (incluye tabla usuarios)
 ├── scripts/
 │   ├── create-user.mjs          # Alta de usuarios admin/profesor
-│   └── migrate-from-mysql.mjs   # Migración one-shot MySQL → Neon
+│   ├── migrate-from-mysql.mjs   # Migración one-shot MySQL → Neon
+│   └── migrate-add-pagos-curso.mjs # Agrega la relación opcional entre pagos y cursos
 ├── database.sql                 # Esquema MySQL legacy (XAMPP)
 ├── api/*.php                    # Backend PHP legacy (XAMPP) — NO se despliega
 └── docs/designs/                # Roadmap y análisis (ver roadmap_genube_softland_egm.md)
