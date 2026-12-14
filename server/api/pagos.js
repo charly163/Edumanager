@@ -2,6 +2,11 @@ import { query } from '../lib/db.js';
 import { requireAuth } from '../lib/auth.js';
 import { ok, created, badRequest, unauthorized, readJson, methodNotAllowed } from '../lib/http.js';
 
+function normalizeOptionalDate(value) {
+    if (typeof value !== 'string') return value ?? null;
+    return value.trim() || null;
+}
+
 export default async (req) => {
     if (!requireAuth(req)) return unauthorized();
     const url = new URL(req.url);
@@ -27,7 +32,7 @@ export default async (req) => {
                 `INSERT INTO pagos (id_alumno, id_curso, monto, concepto, fecha_pago, metodo_pago, estado, observaciones)
                  VALUES ($1,$2,$3,$4,COALESCE($5::date, CURRENT_DATE),$6,$7,$8) RETURNING id_pago`,
                 [
-                    data.id_alumno, data.id_curso ?? null, data.monto, data.concepto, data.fecha_pago ?? null,
+                    data.id_alumno, data.id_curso ?? null, data.monto, data.concepto, normalizeOptionalDate(data.fecha_pago),
                     data.metodo_pago ?? 'efectivo', data.estado ?? 'pagado', data.observaciones ?? null,
                 ]
             );
@@ -46,7 +51,7 @@ export default async (req) => {
                     metodo_pago=$5, estado=$6, observaciones=$7
                  WHERE id_pago=$8`,
                 [
-                    data.id_curso ?? null, data.monto, data.concepto, data.fecha_pago ?? null,
+                    data.id_curso ?? null, data.monto, data.concepto, normalizeOptionalDate(data.fecha_pago),
                     data.metodo_pago ?? 'efectivo', data.estado ?? 'pagado', data.observaciones ?? null,
                     data.id_pago,
                 ]
